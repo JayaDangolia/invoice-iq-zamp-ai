@@ -3,7 +3,7 @@ import streamlit as st
 import pandas as pd
 from database.repository import InvoiceRepository
 from services.pdf_reader import PDFReaderService
-from config.settings import SAMPLE_INVOICES_DIR, UPLOADED_INVOICES_DIR
+from config.settings import DATA_DIR, SAMPLE_INVOICES_DIR, UPLOADED_INVOICES_DIR
 from ui.components import (
     render_app_header,
     render_page_heading,
@@ -223,6 +223,7 @@ def _render_review_workspace(run: Dict[str, Any], repository: InvoiceRepository)
         pdf_bytes = None
         for candidate_path in (
             UPLOADED_INVOICES_DIR / f"{fhash}.pdf",
+            DATA_DIR / "demo_invoices" / filename,
             SAMPLE_INVOICES_DIR / filename,
         ):
             if candidate_path.is_file():

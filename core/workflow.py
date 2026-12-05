@@ -211,14 +211,19 @@ class WorkflowOrchestrator:
             extracted_text, is_ocr=is_ocr_applied, ocr_confidence=ocr_confidence
         )
         t_dur = time.perf_counter() - t0
+        fb_reason = extracted_data.extraction_evidence.get("fallback_reason")
+        s4_msg = f"Extraction completed via {extracted_data.extraction_mode} mode. {len(extracted_data.line_items)} line item(s) found."
+        if fb_reason:
+            s4_msg += f" ({fb_reason})"
         _update_stage(
             3, StageStatus.SUCCESS,
-            f"Extraction completed via {extracted_data.extraction_mode} mode. {len(extracted_data.line_items)} line item(s) found.",
+            s4_msg,
             {
                 "vendor_name": extracted_data.vendor_name,
                 "invoice_number": extracted_data.invoice_number,
-                "total": float(extracted_data.invoice_total or 0.0),
+                "total": float(extracted_data.invoice_total) if extracted_data.invoice_total is not None else None,
                 "mode": extracted_data.extraction_mode,
+                "fallback_reason": fb_reason,
             },
             t_dur
         )

@@ -1,7 +1,7 @@
 from typing import Any, Dict, List, Optional
 import streamlit as st
 import pandas as pd
-from config.settings import SAMPLE_INVOICES_DIR, UPLOADED_INVOICES_DIR
+from config.settings import DATA_DIR, SAMPLE_INVOICES_DIR, UPLOADED_INVOICES_DIR
 from database.repository import InvoiceRepository
 from services.pdf_reader import PDFReaderService
 from services.reporting_service import ReportingService
@@ -218,6 +218,7 @@ def _render_run_details(run: Dict[str, Any], repository: InvoiceRepository) -> N
     pdf_bytes = None
     for candidate_path in (
         UPLOADED_INVOICES_DIR / f"{fhash}.pdf",
+        DATA_DIR / "demo_invoices" / filename,
         SAMPLE_INVOICES_DIR / filename,
     ):
         if candidate_path.is_file():

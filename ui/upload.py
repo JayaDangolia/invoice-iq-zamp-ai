@@ -1,8 +1,10 @@
 from pathlib import Path
 from typing import Callable, Optional
 import streamlit as st
-from config.settings import SAMPLE_INVOICES_DIR
+from config.settings import DATA_DIR, SAMPLE_INVOICES_DIR
 from services.pdf_reader import PDFReaderService
+
+DEMO_INVOICES_DIR = DATA_DIR / "demo_invoices"
 from ui.components import (
     render_app_header,
     render_page_heading,
@@ -36,6 +38,11 @@ def render_upload_page(
 
     preset_options = [
         ("-- Upload Custom PDF Document Above --", None),
+        ("🔥 Fresh Demo 1: Happy Path — TechCorp Solutions (PO-2024-004 · ₹45,000)", "demo_01_techcorp_happy_path.pdf"),
+        ("🔥 Fresh Demo 2: Split PO 50% — Bharat Security (PO-2024-005 · ₹31,000 / ₹62,000)", "demo_02_bharat_split_po_milestone.pdf"),
+        ("🔥 Fresh Demo 3: Missing PO (3 Candidates) — TechCorp Solutions (₹45,000)", "demo_03_techcorp_missing_po_multi.pdf"),
+        ("🔥 Fresh Demo 4: Scanned Image OCR — GreenLogistics Global (₹84,000)", "demo_04_greenlogistics_scanned.pdf"),
+        ("🔥 Fresh Demo 5: Tolerance Violation (+20%) — Bharat Security (PO-2024-005 · ₹74,400)", "demo_05_bharat_tolerance_violation.pdf"),
         ("Standard Approval — TechCorp Solutions (Clean 3-Way Match)", "invoice_101_techcorp_happy_path.pdf"),
         ("Duplicate Submission — GreenLogistics Global (Renamed Submission)", "invoice_102_greenlogistics_duplicate_renamed.pdf"),
         ("Tolerance Exceeded — Apex Cloud Infrastructure (14% Price Variance)", "invoice_103_apex_amount_mismatch.pdf"),
@@ -106,7 +113,9 @@ def render_upload_page(
             if selected_label and selected_label != preset_options[0][0]:
                 for opt in preset_options:
                     if opt[0] == selected_label and opt[1]:
-                        preset_path = SAMPLE_INVOICES_DIR / opt[1]
+                        preset_path = DEMO_INVOICES_DIR / opt[1]
+                        if not preset_path.exists():
+                            preset_path = SAMPLE_INVOICES_DIR / opt[1]
                         if preset_path.exists():
                             st.session_state["active_uploaded_file"] = {
                                 "bytes": preset_path.read_bytes(),

@@ -30,7 +30,12 @@ class ExtractionService:
         provider = (self.preferred_provider or get_secret("AI_PROVIDER", "auto")).lower()
 
         # 1. Attempt LLM extraction if an API key is available
-        if (gemini_key or openai_key) and provider != "deterministic":
+        llm_fallback_reason = None
+        if provider == "deterministic":
+            llm_fallback_reason = "AI_PROVIDER is configured as 'deterministic'."
+        elif not gemini_key and not openai_key:
+            llm_fallback_reason = "GEMINI_API_KEY not configured in environment (.env) or Streamlit secrets; using deterministic parser."
+        else:
             try:
                 if gemini_key and (provider in ("gemini", "auto")):
                     self.gemini_key = gemini_key
@@ -39,13 +44,14 @@ class ExtractionService:
                     self.openai_key = openai_key
                     return self._extract_with_openai(text, is_ocr, ocr_confidence)
             except Exception as e:
-                # Fall back to deterministic extraction if LLM fails or rate-limits
-                det = self._extract_deterministic(text, is_ocr, ocr_confidence)
-                det.extraction_evidence["llm_fallback_reason"] = str(e)[:180]
-                return det
+                llm_fallback_reason = f"Gemini API call failed ({type(e).__name__}: {str(e)[:150]}); fell back to deterministic parser."
 
         # 2. Deterministic Extraction Engine
-        return self._extract_deterministic(text, is_ocr, ocr_confidence)
+        det = self._extract_deterministic(text, is_ocr, ocr_confidence)
+        if llm_fallback_reason:
+            det.extraction_evidence["fallback_reason"] = llm_fallback_reason
+            det.extraction_evidence["llm_fallback_reason"] = llm_fallback_reason
+        return det
 
     def _extract_with_gemini(self, text: str, is_ocr: bool, ocr_confidence: float) -> ExtractedInvoiceData:
         from google import genai
@@ -161,14 +167,40 @@ DOCUMENT TEXT:
             invoice_date = date_match.group(1).strip()
             evidence["invoice_date"] = {"raw": invoice_date, "confidence": 0.95}
 
-        # 5. PO Number
+        # 5. PO Number (handle PO Reference / Purchase Order Number across inline or next-line layouts)
         po_number = None
-        po_match = re.search(r"(?:PO\s*(?:No|Number|#)?|P\.O\.|Purchase\s*Order\s*(?:No|Number|#)?)[:.\s]*([A-Z0-9\-_/]+)", text, re.IGNORECASE)
-        if po_match:
-            candidate_po = po_match.group(1).strip()
-            if candidate_po.upper() not in ("DATE", "TOTAL", "AMOUNT", "DETAILS"):
-                po_number = candidate_po
+        po_noise = {
+            "REFERENCE", "REF", "NUMBER", "NO", "ID", "NONE", "N/A", "NA", "NULL",
+            "MISSING", "UNSPECIFIED", "PENDING", "TBD", "DATE", "TOTAL", "AMOUNT",
+            "DETAILS", "INVOICE", "VENDOR", "TERMS", "INR", "USD", "EUR", "NOT"
+        }
+
+        def _is_valid_po_candidate(tok: str) -> bool:
+            clean = tok.strip().strip(":.,;#")
+            up = clean.upper()
+            if not clean or len(clean) < 3 or up in po_noise:
+                return False
+            # Valid procurement PO identifiers contain at least one digit (e.g. PO-2024-001)
+            return any(ch.isdigit() for ch in clean)
+
+        po_label_rx = (
+            r"(?:Purchase\s*Order(?:\s*(?:Reference|Ref\.?|Number|No\.?|ID|#))?"
+            r"|P\.?\s*O\.?(?:\s*(?:Reference|Ref\.?|Number|No\.?|ID|#))?)"
+        )
+        for idx, line in enumerate(lines):
+            m_inline = re.search(rf"{po_label_rx}\s*[:.\-\s]*([A-Z0-9][A-Z0-9\-_/]*)", line, re.IGNORECASE)
+            if m_inline and _is_valid_po_candidate(m_inline.group(1)):
+                po_number = m_inline.group(1).strip().strip(":.,;#")
                 evidence["po_number"] = {"raw": po_number, "confidence": 0.95}
+                break
+            # Check label alone on line with PO value on the immediate next line
+            if re.fullmatch(rf"{po_label_rx}\s*[:.\-\s]*", line, re.IGNORECASE) and idx + 1 < len(lines):
+                next_tok = lines[idx + 1].strip()
+                m_next = re.match(r"^([A-Z0-9][A-Z0-9\-_/]*)$", next_tok, re.IGNORECASE)
+                if m_next and _is_valid_po_candidate(m_next.group(1)):
+                    po_number = m_next.group(1).strip().strip(":.,;#")
+                    evidence["po_number"] = {"raw": po_number, "confidence": 0.92}
+                    break
 
         # 6. Currency
         currency = "INR"
@@ -190,67 +222,114 @@ DOCUMENT TEXT:
             text, re.IGNORECASE
         ))
 
-        subtotal = None
-        subtotal_match = re.search(
-            r"(?:Subtotal|Sub-Total|Net\s*Amount|Taxable\s*Value)(?:\s*\([A-Z]{3}\))?[:.\s]*(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{1,2})?)",
-            text, re.IGNORECASE
-        )
-        if subtotal_match:
-            try:
-                subtotal = Decimal(subtotal_match.group(1).replace(",", ""))
-                evidence["subtotal"] = {"raw": str(subtotal), "confidence": 0.95}
-            except Exception:
-                pass
+        curr_suffix = r"(?:\s*\((?:INR|USD|EUR|Rs\.?|[₹$€])\)|\s+(?:INR|USD|EUR|Rs\.?))?"
+        amt_prefix = r"[:.\-\s]*(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*"
+        amt_num = r"([0-9][0-9,]*(?:\.[0-9]{1,2})?)"
 
-        tax = None
-        tax_match_val = re.search(
-            r"(?:Total\s*Tax(?:\s*\(GST\))?|Tax\s*(?:\([0-9%\.]+\))?|GST\s*(?:\([0-9%\.]+\))?|VAT|CGST\s*\+\s*SGST)(?:\s*\([A-Z]{3}\))?[:.\s]*(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{1,2})?)",
-            text, re.IGNORECASE
-        )
-        if tax_match_val:
-            try:
-                tax = Decimal(tax_match_val.group(1).replace(",", ""))
-                evidence["tax"] = {"raw": str(tax), "confidence": 0.92}
-            except Exception:
-                pass
-
-        invoice_total = None
-        # Primary search for explicit Grand Total / Total Amount / Invoice Total (supports multi-line & currency suffix)
-        total_match = re.search(
-            r"(?:Grand\s*Total|Total\s*Amount|Invoice\s*Total|Amount\s*Payable|Net\s*Payable|Total\s*Due|Balance\s*Due|Total\s*\([A-Z]{3}\))[:.\s]*(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{1,2})?)",
-            text, re.IGNORECASE
-        )
-        if total_match:
-            try:
-                invoice_total = Decimal(total_match.group(1).replace(",", ""))
-                evidence["invoice_total"] = {"raw": str(invoice_total), "confidence": 0.98}
-            except Exception:
-                pass
-        
-        # Secondary fallback: search from bottom up for standalone 'Total'
-        if invoice_total is None:
-            for idx in range(len(lines) - 1, -1, -1):
-                line_s = lines[idx].strip()
-                if re.search(r"Line\s*Total|Total\s*Tax|Subtotal|Sub-Total", line_s, re.IGNORECASE):
-                    continue
-                generic_total = re.search(r"\bTotal(?:\s*\([A-Z]{3}\))?[:.\s]*(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s*$", line_s, re.IGNORECASE)
-                if generic_total:
+        def _extract_amount_by_labels(label_pattern: str, reverse_scan: bool = False) -> Optional[Decimal]:
+            # Inline regex first (handles label + optional currency + amount across spaces/newlines)
+            if not reverse_scan:
+                m = re.search(rf"(?:{label_pattern}){curr_suffix}{amt_prefix}{amt_num}", text, re.IGNORECASE)
+                if m:
                     try:
-                        invoice_total = Decimal(generic_total.group(1).replace(",", ""))
-                        evidence["invoice_total"] = {"raw": str(invoice_total), "confidence": 0.90}
-                        break
+                        return Decimal(m.group(1).replace(",", ""))
                     except Exception:
                         pass
-                # Also check label on this line and amount on immediate next line
-                if re.fullmatch(r"(?:Grand\s*Total|Total\s*Amount|Invoice\s*Total|Total(?:\s*\([A-Z]{3}\))?)[:\s]*", line_s, re.IGNORECASE) and idx + 1 < len(lines):
-                    next_amt = re.match(r"^(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{1,2})?)$", lines[idx + 1].strip(), re.IGNORECASE)
-                    if next_amt:
-                        try:
-                            invoice_total = Decimal(next_amt.group(1).replace(",", ""))
-                            evidence["invoice_total"] = {"raw": str(invoice_total), "confidence": 0.88}
-                            break
-                        except Exception:
-                            pass
+            # Line-by-line & multi-line table scanning
+            indices = range(len(lines) - 1, -1, -1) if reverse_scan else range(len(lines))
+            for idx in indices:
+                line_s = lines[idx].strip()
+                if reverse_scan and re.search(r"Line\s*Total|Total\s*Tax|Subtotal|Sub-Total", line_s, re.IGNORECASE):
+                    continue
+                m_line = re.search(rf"(?:^|\b)(?:{label_pattern}){curr_suffix}{amt_prefix}{amt_num}\s*$", line_s, re.IGNORECASE)
+                if m_line:
+                    try:
+                        return Decimal(m_line.group(1).replace(",", ""))
+                    except Exception:
+                        pass
+                # Label-only line followed by amount within next 1-2 lines (tabular PDF cells)
+                if re.fullmatch(rf"(?:{label_pattern}){curr_suffix}\s*[:.\-\s]*", line_s, re.IGNORECASE):
+                    for offset in (1, 2):
+                        if idx + offset < len(lines):
+                            nxt = lines[idx + offset].strip()
+                            m_nxt = re.match(rf"^(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*{amt_num}$", nxt, re.IGNORECASE)
+                            if m_nxt:
+                                try:
+                                    return Decimal(m_nxt.group(1).replace(",", ""))
+                                except Exception:
+                                    pass
+            return None
+
+        # Stacked-column summary matcher (handles PDFs where Subtotal / Tax / Total labels appear in col 1 and values in col 2)
+        summary_label_rx = re.compile(
+            rf"^((?:Grand\s*Total|Total\s*Due|Invoice\s*Total|Total\s*Amount|Total\s*Payable|Amount\s*Payable|Net\s*Payable|Balance\s*Due|Amount\s*Due|Total\s*Tax(?:\s*\(GST\))?|Subtotal|Sub-Total|Sub\s*Total|Taxable\s*Value|GST(?:\s*\([0-9%\.]+\))?){curr_suffix})\s*[:.\-\s]*$",
+            re.IGNORECASE,
+        )
+        stacked_totals: Dict[str, Decimal] = {}
+        idx_s = 0
+        while idx_s < len(lines):
+            if summary_label_rx.fullmatch(lines[idx_s]):
+                lbl_block = []
+                j = idx_s
+                while j < len(lines) and summary_label_rx.fullmatch(lines[j]):
+                    lbl_block.append(lines[j])
+                    j += 1
+                if len(lbl_block) >= 2:
+                    # Collect up to len(lbl_block) explicit currency/amount lines within the next 6 lines
+                    amt_block = []
+                    k = j
+                    while k < min(len(lines), j + len(lbl_block) + 4) and len(amt_block) < len(lbl_block):
+                        line_k = lines[k].strip()
+                        m_ck = re.fullmatch(rf"(?:INR|Rs\.?|USD|EUR|[₹$€])\s*{amt_num}", line_k, re.IGNORECASE)
+                        if m_ck:
+                            amt_block.append(Decimal(m_ck.group(1).replace(",", "")))
+                        k += 1
+                    if len(amt_block) == len(lbl_block):
+                        for l_txt, a_val in zip(lbl_block, amt_block):
+                            lu = l_txt.upper()
+                            if "SUB" in lu or "TAXABLE" in lu:
+                                stacked_totals["subtotal"] = a_val
+                            elif "TAX" in lu or "GST" in lu:
+                                stacked_totals["tax"] = a_val
+                            else:
+                                stacked_totals["invoice_total"] = a_val
+                        idx_s = k
+                        continue
+            idx_s += 1
+
+        subtotal = (
+            stacked_totals["subtotal"]
+            if "subtotal" in stacked_totals
+            else _extract_amount_by_labels(r"Subtotal|Sub-Total|Sub\s*Total|Net\s*Amount|Taxable\s*Value|Base\s*Amount")
+        )
+        if subtotal is not None:
+            evidence["subtotal"] = {"raw": str(subtotal), "confidence": 0.95}
+
+        tax = (
+            stacked_totals["tax"]
+            if "tax" in stacked_totals
+            else _extract_amount_by_labels(
+                r"Total\s*Tax(?:\s*\(GST\))?|Tax\s*(?:\([0-9%\.]+\))?|GST\s*(?:\([0-9%\.]+\))?|IGST|CGST\s*\+\s*SGST|VAT"
+            )
+        )
+        if tax is not None:
+            evidence["tax"] = {"raw": str(tax), "confidence": 0.92}
+
+        invoice_total = (
+            stacked_totals["invoice_total"]
+            if "invoice_total" in stacked_totals
+            else _extract_amount_by_labels(
+                r"Grand\s*Total|Total\s*Due|Invoice\s*Total|Total\s*Amount|Total\s*Payable|Amount\s*Payable|Net\s*Payable|Balance\s*Due|Amount\s*Due|Total\s*Value"
+            )
+        )
+        if invoice_total is not None:
+            evidence["invoice_total"] = {"raw": str(invoice_total), "confidence": 0.98}
+
+        # Secondary fallback: bottom-up scan for standalone 'Total' or 'Total (INR)'
+        if invoice_total is None:
+            invoice_total = _extract_amount_by_labels(r"\bTotal", reverse_scan=True)
+            if invoice_total is not None:
+                evidence["invoice_total"] = {"raw": str(invoice_total), "confidence": 0.90}
 
         # Deduce base amount and adjust subtotal if tax is embedded
         base_amount = subtotal
@@ -259,44 +338,106 @@ DOCUMENT TEXT:
             if subtotal is None or subtotal == invoice_total:
                 subtotal = base_amount
 
-        # 8. Line Items
+        # 8. Line Items (single-line tables, pipe-separated rows, currency-prefixed rows, and multi-line table cells)
         line_items: List[LineItem] = []
+        hdr_noise = ("description", "item", "qty", "quantity", "unit price", "rate", "amount", "subtotal", "grand total", "total due", "total tax", "invoice total")
+
+        def _parse_dec_token(tok: str) -> Optional[Decimal]:
+            cleaned = re.sub(r"[^\d.]", "", tok.replace(",", ""))
+            if not cleaned or cleaned == ".":
+                return None
+            try:
+                return Decimal(cleaned)
+            except Exception:
+                return None
+
+        # Pass A: Single-line row patterns
         for line in lines:
-            # Match line items of format: Description | Qty | Rate | Total or table columns
+            # Optional item number prefix + description + qty + optional unit + currency + price + currency + total (+ optional tax %)
             table_row_match = re.search(
-                r"^(.+?)\s+(\d+)\s+([0-9,]+(?:\.[0-9]{2})?)\s+([0-9,]+(?:\.[0-9]{2})?)$",
-                line
+                r"^(?:\d+[.)]?\s+)?(.+?)\s+(\d+(?:\.\d+)?)\s*(?:pcs|units|hrs|hours|nos|ea)?\s+(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{1,2})?)(?:\s+\d+(?:\.\d+)?%)?$",
+                line,
+                re.IGNORECASE,
             )
             if table_row_match:
                 desc = table_row_match.group(1).strip()
-                if not any(hdr in desc.lower() for hdr in ["description", "item", "total", "subtotal", "tax"]):
+                if not any(hdr in desc.lower() for hdr in hdr_noise) and len(desc) >= 3:
                     try:
                         q = Decimal(table_row_match.group(2))
                         p = Decimal(table_row_match.group(3).replace(",", ""))
                         lt = Decimal(table_row_match.group(4).replace(",", ""))
-                        line_items.append(LineItem(
-                            description=desc,
-                            quantity=q,
-                            unit_price=p,
-                            line_total=lt,
-                            confidence=0.90
-                        ))
+                        if q > 0 and lt >= 0:
+                            line_items.append(LineItem(
+                                description=desc,
+                                quantity=q,
+                                unit_price=p,
+                                line_total=lt,
+                                confidence=0.90
+                            ))
+                            continue
                     except Exception:
                         pass
-            else:
-                # Match line items with pipe separators (e.g., Description | Qty: 2 | Rate: 25000 | Total: 50000)
-                pipe_match = re.search(r"^(?:Description:\s*)?(.+?)\s*\|\s*(?:Qty|Quantity):\s*(\d+)\s*\|\s*(?:Rate|Price):\s*([0-9,]+(?:\.[0-9]{2})?)\s*\|\s*(?:Total):\s*([0-9,]+(?:\.[0-9]{2})?)", line, re.IGNORECASE)
-                if pipe_match:
-                    try:
-                        line_items.append(LineItem(
-                            description=pipe_match.group(1).strip(),
-                            quantity=Decimal(pipe_match.group(2)),
-                            unit_price=Decimal(pipe_match.group(3).replace(",", "")),
-                            line_total=Decimal(pipe_match.group(4).replace(",", "")),
-                            confidence=0.92
-                        ))
-                    except Exception:
-                        pass
+
+            # Pipe-separated line items
+            pipe_match = re.search(
+                r"^(?:Description:\s*)?(.+?)\s*\|\s*(?:Qty|Quantity):\s*(\d+(?:\.\d+)?)\s*\|\s*(?:Rate|Price):\s*(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s*\|\s*(?:Total):\s*(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{1,2})?)",
+                line,
+                re.IGNORECASE,
+            )
+            if pipe_match:
+                try:
+                    line_items.append(LineItem(
+                        description=pipe_match.group(1).strip(),
+                        quantity=Decimal(pipe_match.group(2)),
+                        unit_price=Decimal(pipe_match.group(3).replace(",", "")),
+                        line_total=Decimal(pipe_match.group(4).replace(",", "")),
+                        confidence=0.92
+                    ))
+                except Exception:
+                    pass
+
+        # Pass B: Multi-line table cells (e.g. ReportLab/PyMuPDF extracting each column cell on its own line:
+        # [optional '#'] \n Description \n Qty \n Price \n LineTotal)
+        if not line_items:
+            i = 0
+            while i + 3 < len(lines):
+                start_i = i
+                # Skip optional leading row index like '1' or '01'
+                if re.fullmatch(r"\d{1,2}\.?", lines[i]) and i + 4 < len(lines):
+                    desc_idx = i + 1
+                else:
+                    desc_idx = i
+
+                if desc_idx + 3 < len(lines):
+                    cand_desc = lines[desc_idx].strip()
+                    cand_qty = lines[desc_idx + 1].strip()
+                    cand_price = lines[desc_idx + 2].strip()
+                    cand_tot = lines[desc_idx + 3].strip()
+
+                    is_desc_valid = (
+                        len(cand_desc) >= 4
+                        and not any(h in cand_desc.lower() for h in hdr_noise)
+                        and not re.match(r"^(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*[0-9,]+(?:\.[0-9]{1,2})?$", cand_desc, re.I)
+                    )
+                    m_q = re.fullmatch(r"(\d+(?:\.\d+)?)", cand_qty)
+                    m_p = re.fullmatch(r"(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{1,2})?)", cand_price, re.I)
+                    m_t = re.fullmatch(r"(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{1,2})?)", cand_tot, re.I)
+
+                    if is_desc_valid and m_q and m_p and m_t:
+                        q = Decimal(m_q.group(1))
+                        p = _parse_dec_token(m_p.group(1))
+                        lt = _parse_dec_token(m_t.group(1))
+                        if p is not None and lt is not None and q > 0 and abs((q * p) - lt) <= Decimal("1.00"):
+                            line_items.append(LineItem(
+                                description=cand_desc,
+                                quantity=q,
+                                unit_price=p,
+                                line_total=lt,
+                                confidence=0.88,
+                            ))
+                            i = desc_idx + 4
+                            continue
+                i = start_i + 1
 
         mode = "ocr_fallback" if is_ocr else "deterministic"
         if is_ocr:

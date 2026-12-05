@@ -131,6 +131,14 @@ class POMatchingService:
                     notes=notes,
                     line_matches=line_matches
                 )
+            else:
+                return POMatchingResult(
+                    is_matched=False,
+                    po_number=clean_po,
+                    match_type="PO_NOT_IN_MASTER",
+                    match_confidence=0.0,
+                    notes=f"Extracted PO reference '{clean_po}' does not exist in Procurement Purchase Order Master records."
+                )
 
         # 2. Controlled Fallback Matching when PO reference is missing
         if verified_vendor_id:

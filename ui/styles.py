@@ -1205,13 +1205,43 @@ def get_custom_css() -> str:
     }
 
     /* -------------------------------------------------------------
-       7. BUTTONS & CONTROLS REFINEMENT
+       7. BUTTONS & CONTROLS REFINEMENT (ACCESSIBLE HIGH CONTRAST)
        ------------------------------------------------------------- */
-    .stButton > button {
+    .stButton > button,
+    .stDownloadButton > button {
         border-radius: 10px !important;
         font-weight: 600 !important;
         font-size: 0.85rem !important;
         transition: all 0.15s ease !important;
+    }
+    .stButton > button:not([kind="primary"]),
+    .stDownloadButton > button {
+        background: #FFFFFF !important;
+        background-color: #FFFFFF !important;
+        border: 1.5px solid #CBD5E1 !important;
+        color: #1E293B !important;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05) !important;
+    }
+    .stButton > button:not([kind="primary"]) p,
+    .stButton > button:not([kind="primary"]) span,
+    .stButton > button:not([kind="primary"]) div,
+    .stDownloadButton > button p,
+    .stDownloadButton > button span,
+    .stDownloadButton > button div {
+        color: #1E293B !important;
+    }
+    .stButton > button:not([kind="primary"]):hover,
+    .stDownloadButton > button:hover {
+        background: #EEF2FF !important;
+        background-color: #EEF2FF !important;
+        border-color: #6366F1 !important;
+        color: #4338CA !important;
+    }
+    .stButton > button:not([kind="primary"]):hover p,
+    .stButton > button:not([kind="primary"]):hover span,
+    .stDownloadButton > button:hover p,
+    .stDownloadButton > button:hover span {
+        color: #4338CA !important;
     }
     .stButton > button[kind="primary"] {
         background: linear-gradient(135deg, #6366F1 0%, #8B5CF6 100%) !important;
@@ -1219,9 +1249,40 @@ def get_custom_css() -> str:
         color: #FFFFFF !important;
         box-shadow: 0 4px 14px rgba(99, 102, 241, 0.35) !important;
     }
+    .stButton > button[kind="primary"] p,
+    .stButton > button[kind="primary"] span {
+        color: #FFFFFF !important;
+    }
     .stButton > button[kind="primary"]:hover {
         box-shadow: 0 6px 20px rgba(99, 102, 241, 0.45) !important;
         transform: translateY(-1px);
+    }
+
+    /* High-contrast Form Labels & Inputs across Light/Dark OS Modes */
+    [data-testid="stWidgetLabel"] label,
+    [data-testid="stWidgetLabel"] p,
+    [data-testid="stWidgetLabel"] span {
+        color: #1E293B !important;
+        font-weight: 600 !important;
+        font-size: 0.84rem !important;
+    }
+    .stTextInput input,
+    .stNumberInput input,
+    .stTextArea textarea,
+    [data-baseweb="select"] > div {
+        background-color: #FFFFFF !important;
+        color: #0F172A !important;
+        border-color: #CBD5E1 !important;
+    }
+    [data-baseweb="select"] span,
+    [data-baseweb="select"] div {
+        color: #0F172A !important;
+    }
+    [data-testid="stExpander"] summary,
+    [data-testid="stExpander"] summary p {
+        color: #0F172A !important;
+        font-weight: 600 !important;
+        background-color: #FFFFFF !important;
     }
 
     /* -------------------------------------------------------------
