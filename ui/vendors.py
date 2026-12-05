@@ -42,6 +42,16 @@ def render_vendors_page(repository: InvoiceRepository) -> None:
     inactive_vendors = total_vendors - active_vendors
     active_pct = (active_vendors / total_vendors * 100) if total_vendors else 0
 
+    status_opts = ["ALL", "ACTIVE", "INACTIVE"]
+    if st.session_state.get("pending_vendor_status"):
+        v_target = st.session_state.pop("pending_vendor_status")
+        if v_target in status_opts:
+            st.session_state["vendor_status_select"] = v_target
+            st.session_state["vendor_status_flt"] = v_target
+    if "vendor_status_select" not in st.session_state:
+        init_vs = st.session_state.get("vendor_status_flt", "ALL")
+        st.session_state["vendor_status_select"] = init_vs if init_vs in status_opts else "ALL"
+
     c1, c2, c3, c4 = st.columns(4)
     with c1:
         st.markdown(render_summary_kpi_card(
@@ -52,7 +62,7 @@ def render_vendors_page(repository: InvoiceRepository) -> None:
             icon_svg='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>'
         ), unsafe_allow_html=True)
         if st.button("● All Suppliers", key="kpi_card_vendor_all", use_container_width=True):
-            st.session_state["vendor_status_flt"] = "ALL"
+            st.session_state["pending_vendor_status"] = "ALL"
             st.session_state["selected_vendor_id"] = None
             st.rerun()
     with c2:
@@ -65,7 +75,7 @@ def render_vendors_page(repository: InvoiceRepository) -> None:
             icon_svg='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>'
         ), unsafe_allow_html=True)
         if st.button("● Active Only", key="kpi_card_vendor_act", use_container_width=True):
-            st.session_state["vendor_status_flt"] = "ACTIVE"
+            st.session_state["pending_vendor_status"] = "ACTIVE"
             st.session_state["selected_vendor_id"] = None
             st.rerun()
     with c3:
@@ -78,7 +88,7 @@ def render_vendors_page(repository: InvoiceRepository) -> None:
             icon_svg='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#DC2626" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>'
         ), unsafe_allow_html=True)
         if st.button("● Inactive Only", key="kpi_card_vendor_inact", use_container_width=True):
-            st.session_state["vendor_status_flt"] = "INACTIVE"
+            st.session_state["pending_vendor_status"] = "INACTIVE"
             st.session_state["selected_vendor_id"] = None
             st.rerun()
     with c4:
@@ -91,7 +101,7 @@ def render_vendors_page(repository: InvoiceRepository) -> None:
             icon_svg='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#7C3AED" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>'
         ), unsafe_allow_html=True)
         if st.button("● 100% Verified", key="kpi_card_vendor_sync", use_container_width=True):
-            st.session_state["vendor_status_flt"] = "ALL"
+            st.session_state["pending_vendor_status"] = "ALL"
             st.session_state["selected_vendor_id"] = None
             st.rerun()
 
@@ -104,15 +114,13 @@ def render_vendors_page(repository: InvoiceRepository) -> None:
         search_query = st.text_input(
             "Search Vendors",
             placeholder="Search by legal name, normalized name, tax ID (GSTIN), or vendor ID...",
-            label_visibility="collapsed"
+            label_visibility="collapsed",
+            key="vendor_search_input"
         )
     with f_col2:
-        status_opts = ["ALL", "ACTIVE", "INACTIVE"]
-        default_s_idx = status_opts.index(st.session_state.get("vendor_status_flt", "ALL")) if st.session_state.get("vendor_status_flt", "ALL") in status_opts else 0
         status_filter = st.selectbox(
             "Status Filter",
             options=status_opts,
-            index=default_s_idx,
             label_visibility="collapsed",
             key="vendor_status_select"
         )
@@ -227,11 +235,28 @@ def _render_vendor_detail_profile(vendor_row: pd.Series, repository: InvoiceRepo
     col_left, col_right = st.columns([1.2, 1])
 
     with col_left:
-        st.markdown("<div style='font-size: 0.85rem; font-weight: 700; color: #0F172A; margin-bottom: 0.5rem;'>Linked Purchase Orders (Master Records)</div>", unsafe_allow_html=True)
+        st.markdown("<div style='font-size: 0.85rem; font-weight: 700; color: #0F172A; margin-bottom: 0.5rem;'>Linked Purchase Orders (Live Balances)</div>", unsafe_allow_html=True)
         try:
+            from decimal import Decimal
             pos_df = pd.read_csv(PURCHASE_ORDERS_CSV)
-            vendor_pos = pos_df[pos_df["vendor_id"] == vid]
+            vendor_pos = pos_df[pos_df["vendor_id"] == vid].copy()
             if not vendor_pos.empty:
+                live_rem = []
+                live_stat = []
+                for _, pr in vendor_pos.iterrows():
+                    po_n = str(pr["po_number"])
+                    po_t = Decimal(str(pr["po_total"]))
+                    st_orig = str(pr["po_status"]).upper()
+                    if st_orig == "CLOSED":
+                        live_rem.append(0.0)
+                        live_stat.append("CLOSED")
+                    else:
+                        bal = repository.get_po_balance_summary(po_n, po_t)
+                        rv = float(bal["remaining_balance"])
+                        live_rem.append(rv)
+                        live_stat.append("CLOSED" if rv <= 0 else st_orig)
+                vendor_pos["remaining_balance"] = live_rem
+                vendor_pos["po_status"] = live_stat
                 po_disp = vendor_pos[["po_number", "po_date", "po_total", "remaining_balance", "po_status"]]
                 st.dataframe(po_disp, use_container_width=True, hide_index=True)
             else:

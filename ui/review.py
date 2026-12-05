@@ -3,7 +3,7 @@ import streamlit as st
 import pandas as pd
 from database.repository import InvoiceRepository
 from services.pdf_reader import PDFReaderService
-from config.settings import SAMPLE_INVOICES_DIR
+from config.settings import SAMPLE_INVOICES_DIR, UPLOADED_INVOICES_DIR
 from ui.components import (
     render_app_header,
     render_page_heading,
@@ -134,7 +134,12 @@ def render_review_queue_page(
         with c2:
             st.markdown(f"**{run.get('vendor_name') or 'Unverified'}**<br/><span style='font-size:0.75rem; color:#64748B;'>PO: {run.get('po_number') or 'None'}</span>", unsafe_allow_html=True)
         with c3:
-            st.markdown(f"**₹{run.get('invoice_total', 0.0):,.2f}**")
+            raw_tot = run.get("invoice_total")
+            ext_tot = (run.get("extracted_data") or {}).get("invoice_total")
+            if raw_tot is None or (ext_tot is None and float(raw_tot) == 0.0):
+                st.markdown("<span style='color:#D97706; font-weight:700;'>Missing</span>", unsafe_allow_html=True)
+            else:
+                st.markdown(f"**₹{float(raw_tot):,.2f}**")
         with c4:
             st.markdown(f"<span style='font-size:0.75rem; color:#B45309; font-weight:600; background:#FEF3C7; padding:2px 8px; border-radius:4px;'>{run.get('reason_code')}</span>", unsafe_allow_html=True)
         with c5:
@@ -214,22 +219,45 @@ def _render_review_workspace(run: Dict[str, Any], repository: InvoiceRepository)
     with col_doc:
         st.markdown("<div style='font-weight: 700; font-size: 0.9rem; color: #1E293B; margin-bottom: 0.5rem;'>Document Evidence Preview</div>", unsafe_allow_html=True)
         filename = run.get("filename", "")
-        preset_file = SAMPLE_INVOICES_DIR / filename
-        if preset_file.exists():
+        fhash = run.get("file_hash", "")
+        pdf_bytes = None
+        for candidate_path in (
+            UPLOADED_INVOICES_DIR / f"{fhash}.pdf",
+            SAMPLE_INVOICES_DIR / filename,
+        ):
+            if candidate_path.is_file():
+                pdf_bytes = candidate_path.read_bytes()
+                break
+
+        if pdf_bytes:
             try:
                 reader = PDFReaderService()
-                img_bytes = reader.render_page_image(preset_file.read_bytes(), page_number=0, dpi=120)
+                img_bytes = reader.render_page_image(pdf_bytes, page_number=0, dpi=120)
                 st.image(img_bytes, caption=f"Original File: {filename}", use_container_width=True)
-            except Exception:
-                st.info(f"PDF Preview for {filename}")
+            except Exception as e:
+                st.info(f"PDF visual preview unavailable for {filename}: {e}")
+            st.download_button(
+                label=f"Download PDF ({filename})",
+                data=pdf_bytes,
+                file_name=filename or f"{run_id}.pdf",
+                mime="application/pdf",
+                key=f"dl_pdf_rev_{run_id}",
+                use_container_width=True
+            )
         else:
-            st.info(f"Original file '{filename}' was uploaded directly during session.")
+            st.info(f"Original file '{filename}' preview is unavailable (uploaded before file archival).")
 
     with col_actions:
         st.markdown("<div style='font-weight: 700; font-size: 0.9rem; color: #1E293B; margin-bottom: 0.5rem;'>Specialist Corrections & Resolution</div>", unsafe_allow_html=True)
 
-        current_inv_num = st.text_input("Invoice Number", value=run.get("invoice_number") or "", key="ws_inv_num")
-        current_vendor_name = st.text_input("Vendor Legal Name", value=run.get("vendor_name") or "", key="ws_vendor_name")
+        # Apply any pending 1-click candidate PO assignment BEFORE instantiating ws_po_num_{run_id}
+        pending_po_key = f"pending_po_for_{run_id}"
+        po_input_key = f"ws_po_num_{run_id}"
+        if st.session_state.get(pending_po_key):
+            st.session_state[po_input_key] = st.session_state.pop(pending_po_key)
+
+        current_inv_num = st.text_input("Invoice Number", value=run.get("invoice_number") or "", key=f"ws_inv_num_{run_id}")
+        current_vendor_name = st.text_input("Vendor Legal Name", value=run.get("vendor_name") or "", key=f"ws_vendor_name_{run_id}")
 
         candidate_pos = run.get("po_result", {}).get("candidate_po_details", [])
         if candidate_pos:
@@ -244,19 +272,28 @@ def _render_review_workspace(run: Dict[str, Any], repository: InvoiceRepository)
                     c_po_num = cpo.get("po_number")
                     c_bal = float(cpo.get("remaining_balance") or 0.0)
                     st.markdown(f"<div style='background:#EEF2FF; border:1px solid #C7D2FE; border-radius:6px; padding:0.45rem; margin-bottom:0.35rem;'><span style='font-weight:700; font-size:0.8rem; color:#4338CA;'>{c_po_num}</span><br/><span style='font-size:0.72rem; color:#6B7280;'>Bal: ₹{c_bal:,.0f}</span></div>", unsafe_allow_html=True)
-                    if st.button(f"Link {c_po_num}", key=f"btn_cpo_{c_idx}", use_container_width=True):
-                        st.session_state["selected_candidate_po"] = c_po_num
+                    if st.button(f"Link {c_po_num}", key=f"btn_cpo_{run_id}_{c_idx}", use_container_width=True):
+                        st.session_state[pending_po_key] = c_po_num
                         st.rerun()
 
-        default_po = st.session_state.get("selected_candidate_po", run.get("po_number") or "")
-        current_po_num = st.text_input("Assigned Purchase Order (PO)", value=default_po, key="ws_po_num")
-        current_amount = st.number_input("Verified Total Amount (INR)", value=float(run.get("invoice_total") or 0.0), step=100.0, key="ws_amt")
+        if po_input_key not in st.session_state:
+            st.session_state[po_input_key] = run.get("po_number") or ""
+        current_po_num = st.text_input("Assigned Purchase Order (PO)", key=po_input_key)
+
+        raw_amt = run.get("invoice_total")
+        ext_amt = (run.get("extracted_data") or {}).get("invoice_total")
+        amt_missing = raw_amt is None or (ext_amt is None and float(raw_amt) == 0.0)
+        if amt_missing:
+            st.warning("Invoice total was not extracted from this document. Enter the verified amount before approving.")
+        default_amt = 0.0 if amt_missing else float(raw_amt)
+        current_amount = st.number_input("Verified Total Amount (INR)", value=default_amt, min_value=0.0, step=100.0, key=f"ws_amt_{run_id}")
 
         reviewer_notes = st.text_area(
             "Reviewer Rationale & Audit Notes *",
             value=run.get("reviewer_notes") or "",
             placeholder="Document reason for approval or rejection, verified PO variance confirmation, or credit note details...",
-            help="Reviewer notes are stored in the immutable audit trail and cannot be erased."
+            help="Reviewer notes are stored in the immutable audit trail and cannot be erased.",
+            key=f"ws_notes_{run_id}"
         )
 
         st.markdown("""
@@ -267,45 +304,49 @@ def _render_review_workspace(run: Dict[str, Any], repository: InvoiceRepository)
 
         btn_col1, btn_col2 = st.columns(2)
         with btn_col1:
-            if st.button("Approve Invoice", type="primary", use_container_width=True, key="btn_approve_inv"):
+            if st.button("Approve Invoice", type="primary", use_container_width=True, key=f"btn_approve_inv_{run_id}"):
                 if not reviewer_notes.strip():
                     st.warning("Please record reviewer notes explaining the resolution before approving.")
+                elif current_amount <= 0:
+                    st.warning("Verified Total Amount must be greater than ₹0.00 before approving.")
                 else:
                     corrected = {
-                        "invoice_number": current_inv_num,
-                        "vendor_name": current_vendor_name,
-                        "po_number": current_po_num,
+                        "invoice_number": current_inv_num.strip(),
+                        "vendor_name": current_vendor_name.strip(),
+                        "po_number": current_po_num.strip(),
                         "invoice_total": current_amount,
                     }
                     repository.update_reviewer_action(
-                        run_id=run.get("run_id"),
+                        run_id=run_id,
                         reviewer_decision="MANUALLY_APPROVED",
-                        reviewer_notes=reviewer_notes,
+                        reviewer_notes=reviewer_notes.strip(),
                         corrected_fields=corrected
                     )
                     st.success("Invoice successfully marked as MANUALLY APPROVED. Audit event committed.")
                     st.session_state["reviewing_run_id"] = None
+                    st.session_state["active_run_id"] = None
                     st.rerun()
 
         with btn_col2:
-            if st.button("Reject Invoice", use_container_width=True, key="btn_reject_inv"):
+            if st.button("Reject Invoice", use_container_width=True, key=f"btn_reject_inv_{run_id}"):
                 if not reviewer_notes.strip():
                     st.warning("Please record reviewer notes explaining the rejection before proceeding.")
                 else:
                     corrected = {
-                        "invoice_number": current_inv_num,
-                        "vendor_name": current_vendor_name,
-                        "po_number": current_po_num,
-                        "invoice_total": current_amount,
+                        "invoice_number": current_inv_num.strip(),
+                        "vendor_name": current_vendor_name.strip(),
+                        "po_number": current_po_num.strip(),
+                        "invoice_total": current_amount if current_amount > 0 else None,
                     }
                     repository.update_reviewer_action(
-                        run_id=run.get("run_id"),
+                        run_id=run_id,
                         reviewer_decision="MANUALLY_REJECTED",
-                        reviewer_notes=reviewer_notes,
+                        reviewer_notes=reviewer_notes.strip(),
                         corrected_fields=corrected
                     )
                     st.error("Invoice marked as MANUALLY REJECTED. Audit event committed.")
                     st.session_state["reviewing_run_id"] = None
+                    st.session_state["active_run_id"] = None
                     st.rerun()
 
     st.markdown("</div>", unsafe_allow_html=True)

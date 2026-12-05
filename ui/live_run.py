@@ -94,7 +94,10 @@ def render_decision_report(run: Dict[str, Any]) -> None:
     inv_num = run.get("invoice_number") or "Unspecified"
     vend_title = run.get("vendor_name") or "Unverified Vendor"
     inv_date = run.get("invoice_date") or run.get("created_at", "")[:10]
-    total_val = float(run.get("invoice_total") or 0.0)
+    raw_total = run.get("invoice_total")
+    ext_total = extracted.get("invoice_total")
+    total_missing = raw_total is None or (ext_total is None and float(raw_total or 0.0) == 0.0)
+    total_display = "Missing / Unverified" if total_missing else f"₹{float(raw_total):,.2f}"
 
     identity_bar_html = textwrap.dedent(f"""
     <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1.25rem; border-bottom: 1px solid #E2E6EC; padding-bottom: 0.75rem;">
@@ -103,7 +106,7 @@ def render_decision_report(run: Dict[str, Any]) -> None:
                 {inv_num} · {vend_title}
             </div>
             <div style="font-size: 0.8rem; color: #7A869A; margin-top: 0.2rem;">
-                Run ID: <span style="font-family:JetBrains Mono;">{run.get('run_id')}</span> · Received: {inv_date} · Total: <span style="font-weight:600; color:#172B4D;">₹{total_val:,.2f}</span>
+                Run ID: <span style="font-family:JetBrains Mono;">{run.get('run_id')}</span> · Received: {inv_date} · Total: <span style="font-weight:600; color:{'#D97706' if total_missing else '#172B4D'};">{total_display}</span>
             </div>
         </div>
         <div>
@@ -117,9 +120,11 @@ def render_decision_report(run: Dict[str, Any]) -> None:
     render_decision_banner(decision, reason_code, explanation, action)
 
     # 2. Section A: Invoice Information (Single self-contained HTML block)
-    subtotal_val = float(extracted.get('subtotal') or 0.0)
-    tax_val = float(extracted.get('tax') or 0.0)
-    inv_tot_val = float(extracted.get('invoice_total') or 0.0)
+    subtotal_disp = f"₹{float(extracted['subtotal']):,.2f}" if extracted.get("subtotal") is not None else "Missing / N/A"
+    tax_disp = f"₹{float(extracted['tax']):,.2f}" if extracted.get("tax") is not None else "Missing / N/A"
+    inv_tot_disp = f"₹{float(extracted['invoice_total']):,.2f}" if extracted.get("invoice_total") is not None else "Missing / N/A"
+    subtotal_val = float(extracted.get("subtotal") or 0.0)
+    tax_val = float(extracted.get("tax") or 0.0)
 
     sec_a_html = textwrap.dedent(f"""
     <div class="ent-card">
@@ -154,15 +159,15 @@ def render_decision_report(run: Dict[str, Any]) -> None:
             </div>
             <div class="meta-kv">
                 <span class="meta-kv-label">Subtotal</span>
-                <span class="meta-kv-val">₹{subtotal_val:,.2f}</span>
+                <span class="meta-kv-val">{subtotal_disp}</span>
             </div>
             <div class="meta-kv">
                 <span class="meta-kv-label">Tax (GST)</span>
-                <span class="meta-kv-val">₹{tax_val:,.2f}</span>
+                <span class="meta-kv-val">{tax_disp}</span>
             </div>
             <div class="meta-kv">
                 <span class="meta-kv-label">Total Amount</span>
-                <span class="meta-kv-val" style="font-weight:700; color:#172B4D;">₹{inv_tot_val:,.2f}</span>
+                <span class="meta-kv-val" style="font-weight:700; color:{'#D97706' if total_missing else '#172B4D'};">{inv_tot_disp}</span>
             </div>
             <div class="meta-kv">
                 <span class="meta-kv-label">Extraction Mode</span>

@@ -2,6 +2,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
+from config.settings import UPLOADED_INVOICES_DIR
 from core.models import (
     StageStatus,
     StageLog,
@@ -10,6 +11,7 @@ from core.models import (
     DuplicateDetectionResult,
     POMatchingResult,
     ReconciliationResult,
+    DecisionOutcome,
     DecisionResult,
 )
 from services.pdf_reader import PDFReaderService
@@ -96,12 +98,69 @@ class WorkflowOrchestrator:
         t_dur = time.perf_counter() - t0
         _update_stage(0, StageStatus.SUCCESS, f"Received {file_size_bytes:,} bytes. SHA-256 hash computed.", {"file_hash": file_hash}, t_dur)
 
+        # Persist uploaded PDF bytes (best-effort) for downstream preview & download
+        try:
+            UPLOADED_INVOICES_DIR.mkdir(parents=True, exist_ok=True)
+            pdf_cache_path = UPLOADED_INVOICES_DIR / f"{file_hash}.pdf"
+            if not pdf_cache_path.exists():
+                pdf_cache_path.write_bytes(file_bytes)
+        except Exception:
+            pass
+
         # -------------------------------------------------------------
         # STAGE 2: PDF Text Extraction
         # -------------------------------------------------------------
         t0 = time.perf_counter()
         _update_stage(1, StageStatus.RUNNING, "Extracting text layers from PDF document...")
-        pdf_info = self.pdf_reader.inspect_and_extract_text(file_bytes)
+        try:
+            pdf_info = self.pdf_reader.inspect_and_extract_text(file_bytes)
+        except Exception as e:
+            t_dur = time.perf_counter() - t0
+            _update_stage(1, StageStatus.FAILED, f"Invalid or unreadable PDF: {str(e)}", {"error": str(e)}, t_dur)
+            overall_duration_ms = round((time.perf_counter() - overall_start) * 1000, 2)
+            invalid_decision = DecisionResult(
+                decision=DecisionOutcome.PENDING_REVIEW,
+                reason_code="INVALID_PDF_DOCUMENT",
+                explanation=f"Uploaded file '{filename}' could not be parsed as a valid PDF ({str(e)}).",
+                passed_checks=[],
+                failed_checks=[f"PDF Ingestion: {str(e)}"],
+                warnings=["Document requires manual inspection or valid PDF re-upload."],
+                recommended_action="Request a valid, uncorrupted PDF invoice from the vendor.",
+                decision_timestamp=datetime.now(timezone.utc).isoformat()
+            )
+            run_record = {
+                "run_id": run_id,
+                "filename": filename,
+                "file_hash": file_hash,
+                "file_size_bytes": file_size_bytes,
+                "page_count": 0,
+                "invoice_number": None,
+                "invoice_date": None,
+                "vendor_id": None,
+                "vendor_name": None,
+                "po_number": None,
+                "invoice_total": None,
+                "currency": "INR",
+                "extraction_mode": "invalid_pdf",
+                "decision": invalid_decision.decision.value,
+                "reason_code": invalid_decision.reason_code,
+                "explanation": invalid_decision.explanation,
+                "recommended_action": invalid_decision.recommended_action,
+                "stages_log": [s.model_dump() for s in stages_log],
+                "extracted_data": ExtractedInvoiceData(extraction_mode="invalid_pdf").model_dump(),
+                "vendor_result": VendorValidationResult(is_verified=False, notes="Skipped due to invalid PDF.").model_dump(),
+                "duplicate_result": DuplicateDetectionResult(is_duplicate=False, notes="Skipped due to invalid PDF.").model_dump(),
+                "po_result": POMatchingResult(is_matched=False, notes="Skipped due to invalid PDF.").model_dump(),
+                "reconciliation_result": ReconciliationResult(within_tolerance=False, is_arithmetic_consistent=False, notes="Invalid PDF.").model_dump(),
+                "decision_result": invalid_decision.model_dump(),
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "duration_ms": overall_duration_ms,
+                "status": "COMPLETED",
+            }
+            self.repository.save_run(run_record)
+            self.audit_service.record_event(run_id, "PDF_VALIDATION_FAILED", "SYSTEM", {"error": str(e)})
+            return run_record
+
         page_count = pdf_info["page_count"]
         extracted_text = pdf_info["full_text"]
         needs_ocr = pdf_info["needs_ocr"]
@@ -121,17 +180,24 @@ class WorkflowOrchestrator:
         is_ocr_applied = False
         if needs_ocr:
             _update_stage(2, StageStatus.RUNNING, "Document is scanned / image-based. Executing OCR fallback...")
-            ocr_result = self.ocr_service.process_scanned_pdf(file_bytes)
-            extracted_text = ocr_result["ocr_text"]
-            ocr_confidence = ocr_result["confidence"]
-            is_ocr_applied = True
-            t_dur = time.perf_counter() - t0
-            _update_stage(
-                2, StageStatus.SUCCESS,
-                f"OCR completed via {ocr_result['engine_used']} (Confidence: {int(ocr_confidence*100)}%).",
-                ocr_result,
-                t_dur
-            )
+            try:
+                ocr_result = self.ocr_service.process_scanned_pdf(file_bytes)
+                extracted_text = ocr_result["ocr_text"]
+                ocr_confidence = ocr_result["confidence"]
+                is_ocr_applied = True
+                t_dur = time.perf_counter() - t0
+                _update_stage(
+                    2, StageStatus.SUCCESS,
+                    f"OCR completed via {ocr_result['engine_used']} (Confidence: {int(ocr_confidence*100)}%).",
+                    ocr_result,
+                    t_dur
+                )
+            except Exception as e:
+                ocr_confidence = 0.0
+                is_ocr_applied = True
+                extracted_text = ""
+                t_dur = time.perf_counter() - t0
+                _update_stage(2, StageStatus.WARNING, f"OCR encountered an error: {str(e)}", {"error": str(e)}, t_dur)
         else:
             t_dur = time.perf_counter() - t0
             _update_stage(2, StageStatus.SUCCESS, "Text extraction sufficient; OCR fallback not required.", {"ocr_skipped": True}, t_dur)
@@ -326,7 +392,7 @@ class WorkflowOrchestrator:
             "vendor_id": vendor_res.vendor_id,
             "vendor_name": vendor_res.legal_name or extracted_data.vendor_name,
             "po_number": po_res.po_number or extracted_data.po_number,
-            "invoice_total": float(extracted_data.invoice_total or 0.0),
+            "invoice_total": float(extracted_data.invoice_total) if extracted_data.invoice_total is not None else None,
             "currency": extracted_data.currency or "INR",
             "extraction_mode": extracted_data.extraction_mode,
             "decision": decision_res.decision.value,
@@ -353,7 +419,7 @@ class WorkflowOrchestrator:
             details={
                 "decision": decision_res.decision.value,
                 "reason_code": decision_res.reason_code,
-                "invoice_total": float(extracted_data.invoice_total or 0.0),
+                "invoice_total": float(extracted_data.invoice_total) if extracted_data.invoice_total is not None else None,
                 "duration_ms": overall_duration_ms
             }
         )

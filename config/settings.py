@@ -11,6 +11,7 @@ load_dotenv(BASE_DIR / ".env")
 CONFIG_DIR = BASE_DIR / "config"
 DATA_DIR = BASE_DIR / "data"
 SAMPLE_INVOICES_DIR = DATA_DIR / "sample_invoices"
+UPLOADED_INVOICES_DIR = DATA_DIR / "uploaded_invoices"
 DB_PATH = Path(os.getenv("INVOICEIQ_DB_PATH", str(BASE_DIR / "invoiceiq.db")))
 
 # Data file paths
@@ -18,10 +19,25 @@ VENDORS_CSV = DATA_DIR / "vendors.csv"
 PURCHASE_ORDERS_CSV = DATA_DIR / "purchase_orders.csv"
 PO_LINE_ITEMS_CSV = DATA_DIR / "po_line_items.csv"
 
-# AI Provider Settings
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
-AI_PROVIDER = os.getenv("AI_PROVIDER", "auto").lower()  # "gemini", "openai", "deterministic", "auto"
+
+def get_secret(key: str, default: str = "") -> str:
+    """Resolve configuration secret from environment variables or Streamlit secrets."""
+    val = os.getenv(key, "").strip()
+    if val:
+        return val
+    try:
+        import streamlit as st
+        if hasattr(st, "secrets") and key in st.secrets:
+            return str(st.secrets[key]).strip()
+    except Exception:
+        pass
+    return default
+
+
+# AI Provider Settings (also resolved dynamically at runtime by ExtractionService)
+GEMINI_API_KEY = get_secret("GEMINI_API_KEY", "")
+OPENAI_API_KEY = get_secret("OPENAI_API_KEY", "")
+AI_PROVIDER = get_secret("AI_PROVIDER", "auto").lower()  # "gemini", "openai", "deterministic", "auto"
 
 def load_rules() -> Dict[str, Any]:
     rules_path = CONFIG_DIR / "rules.yaml"

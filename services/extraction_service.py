@@ -2,15 +2,15 @@ import json
 import re
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
-from config.settings import GEMINI_API_KEY, OPENAI_API_KEY, AI_PROVIDER
+from config.settings import get_secret
 from core.models import ExtractedInvoiceData, LineItem
 from core.exceptions import ExtractionError
 
 class ExtractionService:
     def __init__(self):
-        self.gemini_key = GEMINI_API_KEY
-        self.openai_key = OPENAI_API_KEY
-        self.preferred_provider = AI_PROVIDER
+        self.gemini_key = get_secret("GEMINI_API_KEY", "")
+        self.openai_key = get_secret("OPENAI_API_KEY", "")
+        self.preferred_provider = get_secret("AI_PROVIDER", "auto").lower()
 
     def extract(self, text: str, is_ocr: bool = False, ocr_confidence: float = 1.0) -> ExtractedInvoiceData:
         """
@@ -24,16 +24,25 @@ class ExtractionService:
                 extraction_evidence={"error": "No text provided for extraction"}
             )
 
+        # Refresh dynamic secrets (handles Streamlit Cloud secrets loaded at runtime)
+        gemini_key = self.gemini_key or get_secret("GEMINI_API_KEY", "")
+        openai_key = self.openai_key or get_secret("OPENAI_API_KEY", "")
+        provider = (self.preferred_provider or get_secret("AI_PROVIDER", "auto")).lower()
+
         # 1. Attempt LLM extraction if an API key is available
-        if (self.gemini_key or self.openai_key) and self.preferred_provider != "deterministic":
+        if (gemini_key or openai_key) and provider != "deterministic":
             try:
-                if self.gemini_key and (self.preferred_provider in ("gemini", "auto")):
+                if gemini_key and (provider in ("gemini", "auto")):
+                    self.gemini_key = gemini_key
                     return self._extract_with_gemini(text, is_ocr, ocr_confidence)
-                elif self.openai_key and (self.preferred_provider in ("openai", "auto")):
+                elif openai_key and (provider in ("openai", "auto")):
+                    self.openai_key = openai_key
                     return self._extract_with_openai(text, is_ocr, ocr_confidence)
             except Exception as e:
-                # Log LLM extraction failure and proceed with deterministic fallback
-                pass
+                # Fall back to deterministic extraction if LLM fails or rate-limits
+                det = self._extract_deterministic(text, is_ocr, ocr_confidence)
+                det.extraction_evidence["llm_fallback_reason"] = str(e)[:180]
+                return det
 
         # 2. Deterministic Extraction Engine
         return self._extract_deterministic(text, is_ocr, ocr_confidence)
@@ -82,8 +91,15 @@ DOCUMENT TEXT:
             contents=prompt,
             config={"response_mime_type": "application/json"}
         )
-        data = json.loads(response.text)
-        return self._parse_json_to_extracted_data(data, mode="gemini_llm", is_ocr=is_ocr, raw_text=text)
+        raw_resp = (response.text or "").strip()
+        if raw_resp.startswith("```"):
+            raw_resp = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_resp, flags=re.IGNORECASE | re.DOTALL).strip()
+        data = json.loads(raw_resp)
+        if isinstance(data, list) and data:
+            data = data[0]
+        if not isinstance(data, dict):
+            raise ValueError("LLM did not return a valid JSON object.")
+        return self._parse_json_to_extracted_data(data, mode="gemini_llm", is_ocr=is_ocr, raw_text=text, ocr_confidence=ocr_confidence)
 
     def _extract_with_openai(self, text: str, is_ocr: bool, ocr_confidence: float) -> ExtractedInvoiceData:
         # Generic provider placeholder for OpenAI if key is configured
@@ -175,7 +191,10 @@ DOCUMENT TEXT:
         ))
 
         subtotal = None
-        subtotal_match = re.search(r"(?:Subtotal|Sub-Total|Net\s*Amount)[:.\s]*(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{2})?)", text, re.IGNORECASE)
+        subtotal_match = re.search(
+            r"(?:Subtotal|Sub-Total|Net\s*Amount|Taxable\s*Value)(?:\s*\([A-Z]{3}\))?[:.\s]*(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{1,2})?)",
+            text, re.IGNORECASE
+        )
         if subtotal_match:
             try:
                 subtotal = Decimal(subtotal_match.group(1).replace(",", ""))
@@ -184,7 +203,10 @@ DOCUMENT TEXT:
                 pass
 
         tax = None
-        tax_match_val = re.search(r"(?:Total\s*Tax(?:\s*\(GST\))?|Tax\s*(?:\([0-9%]+\))?|GST|VAT|CGST\s*\+\s*SGST)[:.\s]*(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{2})?)", text, re.IGNORECASE)
+        tax_match_val = re.search(
+            r"(?:Total\s*Tax(?:\s*\(GST\))?|Tax\s*(?:\([0-9%\.]+\))?|GST\s*(?:\([0-9%\.]+\))?|VAT|CGST\s*\+\s*SGST)(?:\s*\([A-Z]{3}\))?[:.\s]*(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{1,2})?)",
+            text, re.IGNORECASE
+        )
         if tax_match_val:
             try:
                 tax = Decimal(tax_match_val.group(1).replace(",", ""))
@@ -193,8 +215,11 @@ DOCUMENT TEXT:
                 pass
 
         invoice_total = None
-        # Primary search for explicit Grand Total / Total Amount / Invoice Total
-        total_match = re.search(r"(?:Grand\s*Total|Total\s*Amount|Invoice\s*Total|Amount\s*Payable|Net\s*Payable)[:.\s]*(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{2})?)", text, re.IGNORECASE)
+        # Primary search for explicit Grand Total / Total Amount / Invoice Total (supports multi-line & currency suffix)
+        total_match = re.search(
+            r"(?:Grand\s*Total|Total\s*Amount|Invoice\s*Total|Amount\s*Payable|Net\s*Payable|Total\s*Due|Balance\s*Due|Total\s*\([A-Z]{3}\))[:.\s]*(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{1,2})?)",
+            text, re.IGNORECASE
+        )
         if total_match:
             try:
                 invoice_total = Decimal(total_match.group(1).replace(",", ""))
@@ -202,13 +227,13 @@ DOCUMENT TEXT:
             except Exception:
                 pass
         
-        # Secondary fallback: search from bottom up for standalone 'Total:'
+        # Secondary fallback: search from bottom up for standalone 'Total'
         if invoice_total is None:
-            for line in reversed(lines):
-                line_s = line.strip()
-                if re.search(r"Line\s*Total|Total\s*Tax|Subtotal", line_s, re.IGNORECASE):
+            for idx in range(len(lines) - 1, -1, -1):
+                line_s = lines[idx].strip()
+                if re.search(r"Line\s*Total|Total\s*Tax|Subtotal|Sub-Total", line_s, re.IGNORECASE):
                     continue
-                generic_total = re.search(r"\bTotal[:.\s]*(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{2})?)", line_s, re.IGNORECASE)
+                generic_total = re.search(r"\bTotal(?:\s*\([A-Z]{3}\))?[:.\s]*(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{1,2})?)\s*$", line_s, re.IGNORECASE)
                 if generic_total:
                     try:
                         invoice_total = Decimal(generic_total.group(1).replace(",", ""))
@@ -216,6 +241,16 @@ DOCUMENT TEXT:
                         break
                     except Exception:
                         pass
+                # Also check label on this line and amount on immediate next line
+                if re.fullmatch(r"(?:Grand\s*Total|Total\s*Amount|Invoice\s*Total|Total(?:\s*\([A-Z]{3}\))?)[:\s]*", line_s, re.IGNORECASE) and idx + 1 < len(lines):
+                    next_amt = re.match(r"^(?:INR|Rs\.?|USD|EUR|[₹$€])?\s*([0-9,]+(?:\.[0-9]{1,2})?)$", lines[idx + 1].strip(), re.IGNORECASE)
+                    if next_amt:
+                        try:
+                            invoice_total = Decimal(next_amt.group(1).replace(",", ""))
+                            evidence["invoice_total"] = {"raw": str(invoice_total), "confidence": 0.88}
+                            break
+                        except Exception:
+                            pass
 
         # Deduce base amount and adjust subtotal if tax is embedded
         base_amount = subtotal
@@ -289,9 +324,11 @@ DOCUMENT TEXT:
             raw_text_snippet=text[:500] if text else None
         )
 
-    def _parse_json_to_extracted_data(self, data: Dict[str, Any], mode: str, is_ocr: bool, raw_text: str) -> ExtractedInvoiceData:
+    def _parse_json_to_extracted_data(
+        self, data: Dict[str, Any], mode: str, is_ocr: bool, raw_text: str, ocr_confidence: float = 1.0
+    ) -> ExtractedInvoiceData:
         line_items = []
-        for li in data.get("line_items", []):
+        for li in (data.get("line_items") or []):
             try:
                 line_items.append(LineItem(
                     description=li.get("description"),
@@ -308,9 +345,34 @@ DOCUMENT TEXT:
             if val is None or val == "":
                 return None
             try:
-                return Decimal(str(val).replace(",", "").replace("₹", "").replace("$", ""))
+                cleaned = re.sub(r"[^\d.\-]", "", str(val).replace(",", ""))
+                return Decimal(cleaned) if cleaned not in ("", "-", ".") else None
             except Exception:
                 return None
+
+        inv_total = _to_dec(data.get("invoice_total"))
+        evidence: Dict[str, Any] = {"source": "llm_structured_output"}
+
+        # Cross-verify LLM invoice_total against numeric tokens present in raw_text to prevent hallucinations
+        if inv_total is not None and raw_text:
+            numeric_tokens = {
+                tok.replace(",", "")
+                for tok in re.findall(r"[0-9][0-9,]*(?:\.[0-9]+)?", raw_text)
+            }
+            grounded = False
+            for tok in numeric_tokens:
+                try:
+                    if abs(Decimal(tok) - inv_total) <= Decimal("0.01"):
+                        grounded = True
+                        break
+                except Exception:
+                    continue
+            if not grounded:
+                evidence["low_reliability"] = True
+                evidence["invoice_total"] = {"raw": str(inv_total), "confidence": 0.45}
+            else:
+                conf = round(0.95 * ocr_confidence, 2) if is_ocr else 0.95
+                evidence["invoice_total"] = {"raw": str(inv_total), "confidence": conf}
 
         return ExtractedInvoiceData(
             vendor_name=data.get("vendor_name"),
@@ -322,8 +384,8 @@ DOCUMENT TEXT:
             line_items=line_items,
             subtotal=_to_dec(data.get("subtotal")),
             tax=_to_dec(data.get("tax")),
-            invoice_total=_to_dec(data.get("invoice_total")),
-            extraction_evidence={"source": "llm_structured_output"},
+            invoice_total=inv_total,
+            extraction_evidence=evidence,
             extraction_mode=mode,
             ocr_applied=is_ocr,
             raw_text_snippet=raw_text[:500] if raw_text else None

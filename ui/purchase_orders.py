@@ -30,13 +30,30 @@ def render_po_page(repository: InvoiceRepository) -> None:
         badge="9 POs Master"
     )
 
-    # 2. Load PO Datasets
+    # 2. Load PO Datasets & Compute Dynamic Balances from SQLite
     try:
         po_df = pd.read_csv(PURCHASE_ORDERS_CSV)
         line_items_df = pd.read_csv(PO_LINE_ITEMS_CSV)
         vendors_df = pd.read_csv(VENDORS_CSV)
-        # Create vendor name mapping
         vendor_map = dict(zip(vendors_df["vendor_id"], vendors_df["legal_name"]))
+
+        dynamic_rem_list = []
+        dynamic_stat_list = []
+        for _, r in po_df.iterrows():
+            po_num = str(r["po_number"])
+            po_tot = Decimal(str(r["po_total"]))
+            orig_stat = str(r["po_status"]).upper()
+            if orig_stat == "CLOSED":
+                dynamic_rem_list.append(0.0)
+                dynamic_stat_list.append("CLOSED")
+            else:
+                bal_summary = repository.get_po_balance_summary(po_num, po_tot)
+                rem_val = float(bal_summary["remaining_balance"])
+                dynamic_rem_list.append(rem_val)
+                dynamic_stat_list.append("CLOSED" if rem_val <= 0 else orig_stat)
+
+        po_df["remaining_balance"] = dynamic_rem_list
+        po_df["po_status"] = dynamic_stat_list
     except Exception as e:
         st.error(f"Failed to load purchase order master records: {e}")
         return
@@ -46,6 +63,16 @@ def render_po_page(repository: InvoiceRepository) -> None:
     total_remaining = po_df["remaining_balance"].sum()
     open_pos = len(po_df[po_df["po_status"] == "OPEN"])
     closed_pos = len(po_df[po_df["po_status"] == "CLOSED"])
+
+    po_opts = ["ALL", "OPEN", "CLOSED"]
+    if st.session_state.get("pending_po_status"):
+        p_target = st.session_state.pop("pending_po_status")
+        if p_target in po_opts:
+            st.session_state["po_status_select"] = p_target
+            st.session_state["po_status_flt"] = p_target
+    if "po_status_select" not in st.session_state:
+        init_po = st.session_state.get("po_status_flt", "ALL")
+        st.session_state["po_status_select"] = init_po if init_po in po_opts else "ALL"
 
     c1, c2, c3, c4 = st.columns(4)
     with c1:
@@ -57,7 +84,7 @@ def render_po_page(repository: InvoiceRepository) -> None:
             icon_svg='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"></rect><line x1="2" y1="10" x2="22" y2="10"></line></svg>'
         ), unsafe_allow_html=True)
         if st.button("● All POs", key="kpi_card_po_all", use_container_width=True):
-            st.session_state["po_status_flt"] = "ALL"
+            st.session_state["pending_po_status"] = "ALL"
             st.session_state["selected_po_num"] = None
             st.rerun()
     with c2:
@@ -70,19 +97,19 @@ def render_po_page(repository: InvoiceRepository) -> None:
             icon_svg='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>'
         ), unsafe_allow_html=True)
         if st.button("● Open Commitments", key="kpi_card_po_open", use_container_width=True):
-            st.session_state["po_status_flt"] = "OPEN"
+            st.session_state["pending_po_status"] = "OPEN"
             st.session_state["selected_po_num"] = None
             st.rerun()
     with c3:
         st.markdown(render_summary_kpi_card(
             label="Remaining Balance",
             value=f"₹{total_remaining:,.0f}",
-            subtext="Unbilled commitment pool",
+            subtext="Live unbilled commitment pool",
             theme="purple",
             icon_svg='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#7C3AED" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>'
         ), unsafe_allow_html=True)
         if st.button("● Unbilled Bal", key="kpi_card_po_rem", use_container_width=True):
-            st.session_state["po_status_flt"] = "OPEN"
+            st.session_state["pending_po_status"] = "OPEN"
             st.session_state["selected_po_num"] = None
             st.rerun()
     with c4:
@@ -95,7 +122,7 @@ def render_po_page(repository: InvoiceRepository) -> None:
             icon_svg='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#DC2626" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>'
         ), unsafe_allow_html=True)
         if st.button("● Closed Only", key="kpi_card_po_closed", use_container_width=True):
-            st.session_state["po_status_flt"] = "CLOSED"
+            st.session_state["pending_po_status"] = "CLOSED"
             st.session_state["selected_po_num"] = None
             st.rerun()
 
@@ -108,15 +135,13 @@ def render_po_page(repository: InvoiceRepository) -> None:
         po_search = st.text_input(
             "Search Purchase Orders",
             placeholder="Search by PO number (e.g. PO-2024-001) or vendor ID...",
-            label_visibility="collapsed"
+            label_visibility="collapsed",
+            key="po_search_input"
         )
     with f2:
-        po_opts = ["ALL", "OPEN", "CLOSED"]
-        default_po_idx = po_opts.index(st.session_state.get("po_status_flt", "ALL")) if st.session_state.get("po_status_flt", "ALL") in po_opts else 0
         po_filter = st.selectbox(
             "PO Status Filter",
             options=po_opts,
-            index=default_po_idx,
             label_visibility="collapsed",
             key="po_status_select"
         )

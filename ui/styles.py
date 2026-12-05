@@ -1097,7 +1097,7 @@ def get_custom_css() -> str:
     /* Activity Table Grid (Image 5) */
     .ent-table-head {
         display: grid;
-        grid-template-columns: 1.6fr 1.9fr 0.9fr 1.1fr 1.4fr 1.4fr 1.6fr 0.9fr;
+        grid-template-columns: 1.55fr 1.85fr 1.15fr 1.05fr 1.35fr 1.35fr 1.55fr 0.95fr;
         gap: 0.5rem;
         padding: 0.55rem 0.75rem;
         background: #F8FAFC;

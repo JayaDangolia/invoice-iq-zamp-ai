@@ -30,6 +30,9 @@ def render_policies_page() -> None:
 
     tols = RULES.get("tolerances", {})
     dup_policy = RULES.get("duplicate_policy", {})
+    amt_pct = float(tols.get("amount_tolerance_percentage", 0.02)) * 100
+    amt_cap = float(tols.get("amount_tolerance_cap", 500.0))
+    tax_cap = float(tols.get("tax_tolerance_cap", 100.0))
 
     tab1, tab2, tab3 = st.tabs([
         "Financial Tolerances & Thresholds",
@@ -44,8 +47,8 @@ def render_policies_page() -> None:
         with c1:
             st.markdown(render_summary_kpi_card(
                 label="Amount Variance",
-                value=f"±{tols.get('amount_percentage_tolerance', 0.5)}%",
-                subtext=f"Max ₹{tols.get('amount_absolute_tolerance', 5.0):,.2f} buffer",
+                value=f"±{amt_pct:.1f}%",
+                subtext=f"Capped at ₹{amt_cap:,.2f}",
                 theme="blue",
                 trend_badge="BOUNDED",
                 icon_svg='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>'
@@ -53,8 +56,8 @@ def render_policies_page() -> None:
         with c2:
             st.markdown(render_summary_kpi_card(
                 label="Tax Discrepancy",
-                value=f"₹{tols.get('tax_variance_tolerance', 2.0):,.2f}",
-                subtext="Rounding tolerance",
+                value=f"₹{tax_cap:,.2f}",
+                subtext=f"{float(tols.get('tax_tolerance_percentage', 0.01))*100:.1f}% rounding cap",
                 theme="green",
                 trend_badge="ROUNDING",
                 icon_svg='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>'
@@ -70,25 +73,25 @@ def render_policies_page() -> None:
             ), unsafe_allow_html=True)
         with c4:
             st.markdown(render_summary_kpi_card(
-                label="Aging Threshold",
-                value="180 Days",
-                subtext="Invoice date validation",
+                label="OCR Threshold",
+                value=f"{int(float(RULES.get('ocr', {}).get('confidence_warning_threshold', 0.70))*100)}%",
+                subtext="Minimum extraction confidence",
                 theme="coral",
-                trend_badge="STALE LIMIT",
+                trend_badge="SAFEGUARD",
                 icon_svg='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#DC2626" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>'
             ), unsafe_allow_html=True)
 
         st.markdown("<div style='height: 1.5rem;'></div>", unsafe_allow_html=True)
         
-        st.markdown("""
+        st.markdown(f"""
         <div class="table-container-card" style="padding: 1.25rem 1.5rem;">
             <div style="font-weight: 700; font-size: 0.95rem; color: #0F172A; margin-bottom: 0.5rem;">Tolerance Logic & Mathematical Bounds</div>
             <div style="font-size: 0.85rem; color: #475569; line-height: 1.6;">
-                InvoiceIQ evaluates invoices against procurement commitments using a dual-boundary tolerance model:
+                InvoiceIQ evaluates invoices against procurement commitments using a bounded tolerance model:
                 <ul>
-                    <li><b>Percentage Threshold (0.5%):</b> An invoice total variance within 0.5% of the matched PO total is accepted for auto-approval without human escalation.</li>
-                    <li><b>Absolute Floor (₹5.00):</b> Small currency rounding differences up to ₹5.00 are treated as non-material rounding noise.</li>
-                    <li><b>Tax Discrepancy Bound (₹2.00):</b> Calculated GST (line-by-line sum) vs extracted GST allows up to ₹2.00 variance to accommodate statutory rounding across state jurisdictions.</li>
+                    <li><b>Percentage Threshold ({amt_pct:.1f}%):</b> An invoice total variance within {amt_pct:.1f}% of the matched PO total is evaluated against the absolute cap.</li>
+                    <li><b>Absolute Cap (₹{amt_cap:,.2f}):</b> Total allowable variance is bounded by <code>min(PO Total × {amt_pct:.1f}%, ₹{amt_cap:,.2f})</code>.</li>
+                    <li><b>Tax Discrepancy Bound (₹{tax_cap:,.2f}):</b> Statutory rounding variance threshold for tax reconciliation.</li>
                 </ul>
             </div>
         </div>
@@ -100,37 +103,37 @@ def render_policies_page() -> None:
         precedence_matrix = [
             {
                 "Level": "1. Critical Integrity",
-                "Rule Trigger": "Exact duplicate SHA-256 hash or invoice number collision within 90 days",
+                "Rule Trigger": "Exact duplicate SHA-256 hash or Vendor + Invoice Number collision",
                 "Decision": "REJECTED",
-                "Policy Code": "DUPLICATE_INVOICE",
+                "Policy Code": "DUPLICATE_INVOICE_SUBMISSION",
                 "Action": "Reject immediately; prevent double payout"
             },
             {
                 "Level": "2. Vendor Authorization",
-                "Rule Trigger": "Vendor name, GSTIN, or domain not found in Authorized Vendor Master",
-                "Decision": "PENDING REVIEW",
-                "Policy Code": "UNAPPROVED_VENDOR",
-                "Action": "Escalate to Procurement lead for vendor vetting"
+                "Rule Trigger": "Vendor inactive/unapproved in Vendor Master or unknown entity",
+                "Decision": "REJECTED / PENDING REVIEW",
+                "Policy Code": "INACTIVE_VENDOR / VENDOR_NOT_FOUND",
+                "Action": "Reject inactive vendors; escalate unknown vendors for vetting"
             },
             {
-                "Level": "3. Mandatory Fields",
-                "Rule Trigger": "Missing invoice number, date, vendor entity, or total amount",
-                "Decision": "REJECTED",
-                "Policy Code": "MISSING_MANDATORY_FIELDS",
-                "Action": "Reject to vendor with request for re-issue"
+                "Level": "3. Mandatory Fields & OCR",
+                "Rule Trigger": "Missing invoice number, date, vendor, total, or OCR confidence < 70%",
+                "Decision": "PENDING REVIEW",
+                "Policy Code": "MISSING_MANDATORY_FIELDS / OCR_LOW_CONFIDENCE",
+                "Action": "Escalate to AP Review Queue for manual verification"
             },
             {
                 "Level": "4. PO Reconciliation",
-                "Rule Trigger": "Missing PO reference, price variance > 0.5%, or PO remaining balance exceeded",
+                "Rule Trigger": f"Missing/ambiguous PO, variance > min({amt_pct:.1f}%, ₹{amt_cap:,.0f}), or remaining balance exceeded",
                 "Decision": "PENDING REVIEW",
-                "Policy Code": "PO_AMOUNT_MISMATCH / PO_NOT_FOUND",
-                "Action": "Route to AP Review Queue for 1-click PO linking or credit note"
+                "Policy Code": "FINANCIAL_VARIANCE / EXCEEDS_REMAINING_PO_BALANCE",
+                "Action": "Route to AP Review Queue for PO linking, change order, or credit note"
             },
             {
                 "Level": "5. Standard Approval",
                 "Rule Trigger": "All 11 pipeline validation stages complete within tolerance bounds",
                 "Decision": "APPROVED",
-                "Policy Code": "ALL_CHECKS_PASSED",
+                "Policy Code": "VALIDATION_PASSED_CLEAN",
                 "Action": "Commit automated payout schedule (STP)"
             },
         ]

@@ -96,6 +96,7 @@ with st.sidebar:
         def _on_logo_click():
             st.session_state["sidebar_nav"] = "Overview"
             st.session_state["current_page"] = "Dashboard"
+            st.session_state["nav_target"] = None
             st.session_state["nav_source"] = None
             st.session_state["active_run_id"] = None
             st.session_state["selected_vendor_id"] = None
@@ -134,16 +135,22 @@ with st.sidebar:
     # Handle programmatic navigation target before st.radio instantiation
     if st.session_state.get("nav_target"):
         target_nav = st.session_state.pop("nav_target")
-        st.session_state["sidebar_nav"] = target_nav
-        st.session_state["current_page"] = nav_to_page.get(target_nav, "Dashboard")
+        if target_nav in nav_options:
+            st.session_state["sidebar_nav"] = target_nav
+            st.session_state["current_page"] = nav_to_page.get(target_nav, "Dashboard")
 
     if "sidebar_nav" not in st.session_state:
         st.session_state["sidebar_nav"] = "Overview"
+
+    def _on_sidebar_change():
+        # Clear page-specific drilldown banners when switching manually from sidebar
+        st.session_state["nav_source"] = None
 
     selected_nav = st.radio(
         "Navigation",
         options=nav_options,
         key="sidebar_nav",
+        on_change=_on_sidebar_change,
         label_visibility="collapsed"
     )
 
@@ -209,20 +216,26 @@ with st.sidebar:
 current = st.session_state["current_page"]
 
 if current == "Dashboard":
-    def _on_view_run(run_id: str):
+    def _on_view_run(run_id: str, target_nav: str = "Invoices & History"):
         st.session_state["active_run_id"] = run_id
-        st.session_state["current_page"] = "History"
-        st.session_state["sidebar_nav"] = "Invoices & History"
+        st.session_state["nav_source"] = "Overview"
+        if target_nav == "Review Queue":
+            st.session_state["reviewing_run_id"] = run_id
+            st.session_state["nav_target"] = "Review Queue"
+        else:
+            st.session_state["nav_target"] = "Invoices & History"
         st.rerun()
 
     def _on_nav_process():
-        st.session_state["current_page"] = "Process Invoice"
-        st.session_state["sidebar_nav"] = "Process Invoice"
+        st.session_state["nav_source"] = "Overview"
+        st.session_state["nav_target"] = "Process Invoice"
         st.rerun()
 
     def _on_nav_history():
-        st.session_state["current_page"] = "History"
-        st.session_state["sidebar_nav"] = "Invoices & History"
+        st.session_state["nav_source"] = "Overview"
+        st.session_state["active_run_id"] = None
+        st.session_state["pending_history_status"] = "ALL"
+        st.session_state["nav_target"] = "Invoices & History"
         st.rerun()
 
     render_dashboard_page(
@@ -241,22 +254,32 @@ elif current == "Process Invoice":
         st.session_state["pending_upload_bytes"] = None
         st.session_state["pending_upload_filename"] = None
 
-        # Execute live pipeline
-        run_record = execute_and_render_live_pipeline(
-            file_bytes=file_bytes,
-            filename=filename,
-            orchestrator=orchestrator
-        )
+        with st.spinner(f"Executing 11-stage AI & AP pipeline for {filename}..."):
+            run_record = execute_and_render_live_pipeline(
+                file_bytes=file_bytes,
+                filename=filename,
+                orchestrator=orchestrator
+            )
         st.session_state["last_completed_run"] = run_record
 
     if st.session_state.get("last_completed_run"):
+        last_run = st.session_state["last_completed_run"]
         st.markdown("<hr style='margin: 1.25rem 0;'/>", unsafe_allow_html=True)
-        col_back, _ = st.columns([1.5, 4])
+        col_back, col_rev, _ = st.columns([1.6, 1.6, 2.8])
         with col_back:
-            if st.button("← Upload Another Invoice", use_container_width=True):
+            if st.button("← Upload Another Invoice", key="btn_upload_another", use_container_width=True):
                 st.session_state["last_completed_run"] = None
+                st.session_state["active_uploaded_file"] = None
                 st.rerun()
-        render_decision_report(st.session_state["last_completed_run"])
+        with col_rev:
+            if last_run.get("decision") == "PENDING REVIEW":
+                if st.button("Inspect in Review Queue →", key="btn_last_to_review", type="primary", use_container_width=True):
+                    st.session_state["reviewing_run_id"] = last_run.get("run_id")
+                    st.session_state["active_run_id"] = last_run.get("run_id")
+                    st.session_state["nav_source"] = "Process Invoice"
+                    st.session_state["nav_target"] = "Review Queue"
+                    st.rerun()
+        render_decision_report(last_run)
     else:
         def _start_processing(b: bytes, name: str):
             st.session_state["pending_upload_bytes"] = b

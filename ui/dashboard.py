@@ -146,7 +146,7 @@ def render_dashboard_page(
                 </div>
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.45rem; position: relative; z-index: 2;">
                     <div class="kpi-subtitle-text" style="margin-top: 0;">Submitted invoices & claims</div>
-                    <span style="font-size: 0.72rem; font-weight: 700; color: #1D4ED8; display: inline-flex; align-items: center; gap: 3px; background: rgba(255,255,255,0.85); padding: 0.15rem 0.45rem; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">Ledger →</span>
+                    <span style="font-size: 0.72rem; font-weight: 700; color: #1D4ED8; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; flex-shrink: 0; background: rgba(255,255,255,0.85); padding: 0.15rem 0.45rem; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">Ledger →</span>
                 </div>
                 <svg class="kpi-bottom-wave" viewBox="0 0 280 44" fill="none" preserveAspectRatio="none">
                     <path d="M0 26 C 60 16, 110 36, 170 20 C 220 8, 250 30, 280 20 L 280 44 L 0 44 Z" fill="rgba(199, 210, 254, 0.45)"/>
@@ -156,7 +156,8 @@ def render_dashboard_page(
             """, unsafe_allow_html=True)
             if st.button("Total Submissions", key="kpi_card_seller_total"):
                 st.session_state["nav_source"] = "Overview"
-                st.session_state["history_status_flt"] = "ALL"
+                st.session_state["active_run_id"] = None
+                st.session_state["pending_history_status"] = "ALL"
                 st.session_state["nav_target"] = "Invoices & History"
                 st.rerun()
 
@@ -177,7 +178,7 @@ def render_dashboard_page(
                 </div>
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.45rem; position: relative; z-index: 2;">
                     <div class="kpi-subtitle-text" style="margin-top: 0;">Passed 3-way match & disbursed</div>
-                    <span style="font-size: 0.72rem; font-weight: 700; color: #047857; display: inline-flex; align-items: center; gap: 3px; background: rgba(255,255,255,0.85); padding: 0.15rem 0.45rem; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">Cleared →</span>
+                    <span style="font-size: 0.72rem; font-weight: 700; color: #047857; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; flex-shrink: 0; background: rgba(255,255,255,0.85); padding: 0.15rem 0.45rem; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">Cleared →</span>
                 </div>
                 <svg class="kpi-bottom-wave" viewBox="0 0 280 44" fill="none" preserveAspectRatio="none">
                     <path d="M0 26 C 60 16, 110 36, 170 20 C 220 8, 250 30, 280 20 L 280 44 L 0 44 Z" fill="rgba(167, 243, 208, 0.45)"/>
@@ -187,7 +188,8 @@ def render_dashboard_page(
             """, unsafe_allow_html=True)
             if st.button("Payment Cleared", key="kpi_card_seller_approved"):
                 st.session_state["nav_source"] = "Overview"
-                st.session_state["history_status_flt"] = "APPROVED"
+                st.session_state["active_run_id"] = None
+                st.session_state["pending_history_status"] = "APPROVED"
                 st.session_state["nav_target"] = "Invoices & History"
                 st.rerun()
 
@@ -208,7 +210,7 @@ def render_dashboard_page(
                 </div>
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.45rem; position: relative; z-index: 2;">
                     <div class="kpi-subtitle-text" style="margin-top: 0;">Tolerance or PO balance check</div>
-                    <span style="font-size: 0.72rem; font-weight: 700; color: #B45309; display: inline-flex; align-items: center; gap: 3px; background: rgba(255,255,255,0.85); padding: 0.15rem 0.45rem; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">Track →</span>
+                    <span style="font-size: 0.72rem; font-weight: 700; color: #B45309; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; flex-shrink: 0; background: rgba(255,255,255,0.85); padding: 0.15rem 0.45rem; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">Track →</span>
                 </div>
                 <svg class="kpi-bottom-wave" viewBox="0 0 280 44" fill="none" preserveAspectRatio="none">
                     <path d="M0 26 C 60 16, 110 36, 170 20 C 220 8, 250 30, 280 20 L 280 44 L 0 44 Z" fill="rgba(253, 230, 138, 0.45)"/>
@@ -218,6 +220,8 @@ def render_dashboard_page(
             """, unsafe_allow_html=True)
             if st.button("Under AP Review", key="kpi_card_seller_pending"):
                 st.session_state["nav_source"] = "Overview"
+                st.session_state["reviewing_run_id"] = None
+                st.session_state["active_run_id"] = None
                 st.session_state["nav_target"] = "Review Queue"
                 st.rerun()
 
@@ -238,7 +242,7 @@ def render_dashboard_page(
                 </div>
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.45rem; position: relative; z-index: 2;">
                     <div class="kpi-subtitle-text" style="margin-top: 0;">Open clarifications & variances</div>
-                    <span style="font-size: 0.72rem; font-weight: 700; color: #B91C1C; display: inline-flex; align-items: center; gap: 3px; background: rgba(255,255,255,0.85); padding: 0.15rem 0.45rem; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">Resolve →</span>
+                    <span style="font-size: 0.72rem; font-weight: 700; color: #B91C1C; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; flex-shrink: 0; background: rgba(255,255,255,0.85); padding: 0.15rem 0.45rem; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">Resolve →</span>
                 </div>
                 <svg class="kpi-bottom-wave" viewBox="0 0 280 44" fill="none" preserveAspectRatio="none">
                     <path d="M0 26 C 60 16, 110 36, 170 20 C 220 8, 250 30, 280 20 L 280 44 L 0 44 Z" fill="rgba(254, 202, 202, 0.45)"/>
@@ -247,8 +251,8 @@ def render_dashboard_page(
             </div>
             """, unsafe_allow_html=True)
             if st.button("Exceptions & Disputes", key="kpi_card_seller_disputes"):
-                st.session_state["sidebar_nav"] = "Disputes & Resolutions"
-                st.session_state["current_page"] = "Disputes & Resolutions"
+                st.session_state["nav_source"] = "Overview"
+                st.session_state["nav_target"] = "Disputes & Resolutions"
                 st.rerun()
 
     else:
@@ -270,7 +274,7 @@ def render_dashboard_page(
                 </div>
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.45rem; position: relative; z-index: 2;">
                     <div class="kpi-subtitle-text" style="margin-top: 0;">Invoices analysed and decided</div>
-                    <span style="font-size: 0.72rem; font-weight: 700; color: #1D4ED8; display: inline-flex; align-items: center; gap: 3px; background: rgba(255,255,255,0.85); padding: 0.15rem 0.45rem; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">Inspect →</span>
+                    <span style="font-size: 0.72rem; font-weight: 700; color: #1D4ED8; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; flex-shrink: 0; background: rgba(255,255,255,0.85); padding: 0.15rem 0.45rem; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">Inspect →</span>
                 </div>
                 <svg class="kpi-bottom-wave" viewBox="0 0 280 44" fill="none" preserveAspectRatio="none">
                     <path d="M0 26 C 60 16, 110 36, 170 20 C 220 8, 250 30, 280 20 L 280 44 L 0 44 Z" fill="rgba(199, 210, 254, 0.45)"/>
@@ -280,7 +284,8 @@ def render_dashboard_page(
             """, unsafe_allow_html=True)
             if st.button("Total Processed", key="kpi_card_ov_total"):
                 st.session_state["nav_source"] = "Overview"
-                st.session_state["history_status_flt"] = "ALL"
+                st.session_state["active_run_id"] = None
+                st.session_state["pending_history_status"] = "ALL"
                 st.session_state["nav_target"] = "Invoices & History"
                 st.rerun()
 
@@ -301,7 +306,7 @@ def render_dashboard_page(
                 </div>
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.45rem; position: relative; z-index: 2;">
                     <div class="kpi-subtitle-text" style="margin-top: 0;">Passed all policy checks</div>
-                    <span style="font-size: 0.72rem; font-weight: 700; color: #047857; display: inline-flex; align-items: center; gap: 3px; background: rgba(255,255,255,0.85); padding: 0.15rem 0.45rem; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">Inspect →</span>
+                    <span style="font-size: 0.72rem; font-weight: 700; color: #047857; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; flex-shrink: 0; background: rgba(255,255,255,0.85); padding: 0.15rem 0.45rem; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">Inspect →</span>
                 </div>
                 <svg class="kpi-bottom-wave" viewBox="0 0 280 44" fill="none" preserveAspectRatio="none">
                     <path d="M0 26 C 60 16, 110 36, 170 20 C 220 8, 250 30, 280 20 L 280 44 L 0 44 Z" fill="rgba(167, 243, 208, 0.45)"/>
@@ -311,7 +316,8 @@ def render_dashboard_page(
             """, unsafe_allow_html=True)
             if st.button("Auto-Approved", key="kpi_card_ov_approved"):
                 st.session_state["nav_source"] = "Overview"
-                st.session_state["history_status_flt"] = "APPROVED"
+                st.session_state["active_run_id"] = None
+                st.session_state["pending_history_status"] = "APPROVED"
                 st.session_state["nav_target"] = "Invoices & History"
                 st.rerun()
 
@@ -332,7 +338,7 @@ def render_dashboard_page(
                 </div>
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.45rem; position: relative; z-index: 2;">
                     <div class="kpi-subtitle-text" style="margin-top: 0;">Needs human verification</div>
-                    <span style="font-size: 0.72rem; font-weight: 700; color: #B45309; display: inline-flex; align-items: center; gap: 3px; background: rgba(255,255,255,0.85); padding: 0.15rem 0.45rem; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">Action Req →</span>
+                    <span style="font-size: 0.72rem; font-weight: 700; color: #B45309; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; flex-shrink: 0; background: rgba(255,255,255,0.85); padding: 0.15rem 0.45rem; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">Action Req →</span>
                 </div>
                 <svg class="kpi-bottom-wave" viewBox="0 0 280 44" fill="none" preserveAspectRatio="none">
                     <path d="M0 26 C 60 16, 110 36, 170 20 C 220 8, 250 30, 280 20 L 280 44 L 0 44 Z" fill="rgba(253, 230, 138, 0.45)"/>
@@ -342,6 +348,8 @@ def render_dashboard_page(
             """, unsafe_allow_html=True)
             if st.button("Pending Review", key="kpi_card_ov_pending"):
                 st.session_state["nav_source"] = "Overview"
+                st.session_state["reviewing_run_id"] = None
+                st.session_state["active_run_id"] = None
                 st.session_state["nav_target"] = "Review Queue"
                 st.rerun()
 
@@ -362,7 +370,7 @@ def render_dashboard_page(
                 </div>
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.45rem; position: relative; z-index: 2;">
                     <div class="kpi-subtitle-text" style="margin-top: 0;">Policy violations or duplicates</div>
-                    <span style="font-size: 0.72rem; font-weight: 700; color: #B91C1C; display: inline-flex; align-items: center; gap: 3px; background: rgba(255,255,255,0.85); padding: 0.15rem 0.45rem; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">Inspect →</span>
+                    <span style="font-size: 0.72rem; font-weight: 700; color: #B91C1C; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; flex-shrink: 0; background: rgba(255,255,255,0.85); padding: 0.15rem 0.45rem; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">Inspect →</span>
                 </div>
                 <svg class="kpi-bottom-wave" viewBox="0 0 280 44" fill="none" preserveAspectRatio="none">
                     <path d="M0 26 C 60 16, 110 36, 170 20 C 220 8, 250 30, 280 20 L 280 44 L 0 44 Z" fill="rgba(254, 202, 202, 0.45)"/>
@@ -372,7 +380,8 @@ def render_dashboard_page(
             """, unsafe_allow_html=True)
             if st.button("Rejected", key="kpi_card_ov_rejected"):
                 st.session_state["nav_source"] = "Overview"
-                st.session_state["history_status_flt"] = "REJECTED"
+                st.session_state["active_run_id"] = None
+                st.session_state["pending_history_status"] = "REJECTED"
                 st.session_state["nav_target"] = "Invoices & History"
                 st.rerun()
 
@@ -552,7 +561,12 @@ def render_dashboard_page(
     st.markdown(analytics_html, unsafe_allow_html=True)
 
     # 6. Activity Table / Ledger (Buyer View: Recent Processing Activity | Seller View: Supplier Settlement Ledger)
-    recent_runs = repository.list_runs(limit=6)
+    def _format_amount(run_dict: Dict[str, Any]) -> str:
+        raw_tot = run_dict.get("invoice_total")
+        ext_tot = (run_dict.get("extracted_data") or {}).get("invoice_total")
+        if raw_tot is None or (ext_tot is None and float(raw_tot) == 0.0):
+            return '<span style="color:#D97706; font-size:0.78rem; font-weight:700;">Missing</span>'
+        return f"₹{float(raw_tot):,.2f}"
 
     # Red PDF icon SVG
     red_pdf_icon = (
@@ -565,22 +579,46 @@ def render_dashboard_page(
     )
 
     if current_view == "seller":
-        # Seller View Ledger
-        table_header_html = (
-            '<div class="activity-table-card" id="recent-activity">'
-            '<div class="table-top-toolbar">'
-            '<div class="panel-title-group">'
-            '<div style="width: 32px; height: 32px; border-radius: 8px; background: rgba(99, 102, 241, 0.12); display: flex; align-items: center; justify-content: center;">'
-            '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#6366F1" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>'
-            '</div>'
-            '<span style="font-size: 1.05rem; font-weight: 800; color: #0F172A;">Supplier Invoicing & Settlement Ledger</span>'
-            '</div>'
-            '<div class="table-filter-cluster">'
-            '<div class="filter-pill-dropdown">🏢 All Suppliers <span style="font-size: 0.65rem; color: #64748B;">▼</span></div>'
-            '<div class="filter-pill-dropdown">📅 All Settlement Statuses <span style="font-size: 0.65rem; color: #64748B;">▼</span></div>'
-            '<span style="font-size: 0.82rem; font-weight: 600; color: #6366F1; cursor: pointer; margin-left: 0.4rem;">Collaboration Hub →</span>'
-            '</div>'
-            '</div>'
+        # Seller View Ledger with working interactive filters
+        st.markdown('<div id="recent-activity" style="height: 0.65rem;"></div>', unsafe_allow_html=True)
+        tb_title, tb_f1, tb_f2, tb_link = st.columns([2.3, 1.3, 1.3, 1.1])
+        with tb_title:
+            st.markdown(
+                '<div class="panel-title-group" style="padding-top:0.25rem;">'
+                '<div style="width: 32px; height: 32px; border-radius: 8px; background: rgba(99, 102, 241, 0.12); display: flex; align-items: center; justify-content: center;">'
+                '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#6366F1" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>'
+                '</div>'
+                '<span style="font-size: 1.05rem; font-weight: 800; color: #0F172A;">Supplier Invoicing & Settlement Ledger</span>'
+                '</div>',
+                unsafe_allow_html=True
+            )
+        with tb_f1:
+            seller_vend_flt = st.selectbox(
+                "Supplier Filter",
+                options=["All Suppliers", "TechCorp", "Apex Cloud", "GreenLogistics", "Bharat Security", "Synergy", "Quantum"],
+                label_visibility="collapsed",
+                key="ov_seller_vendor_flt"
+            )
+        with tb_f2:
+            seller_stat_flt = st.selectbox(
+                "Settlement Status",
+                options=["All Statuses", "APPROVED", "PENDING REVIEW", "REJECTED"],
+                label_visibility="collapsed",
+                key="ov_seller_status_flt"
+            )
+        with tb_link:
+            if st.button("Collaboration Hub →", key="btn_top_collab_hub", use_container_width=True):
+                st.session_state["nav_source"] = "Overview"
+                st.session_state["nav_target"] = "Seller Responses"
+                st.rerun()
+
+        recent_runs = repository.list_runs(
+            decision_filter=seller_stat_flt if seller_stat_flt != "All Statuses" else None,
+            vendor_filter=seller_vend_flt if seller_vend_flt != "All Suppliers" else None,
+            limit=8
+        )
+
+        st.markdown(
             '<div class="ent-table-head">'
             '<div>Invoice No.</div>'
             '<div>Supplier Entity</div>'
@@ -590,14 +628,13 @@ def render_dashboard_page(
             '<div>Settlement Status</div>'
             '<div>Disbursement Cycle</div>'
             '<div style="text-align: center;">Action</div>'
-            '</div>'
+            '</div>',
+            unsafe_allow_html=True
         )
-        st.markdown(table_header_html, unsafe_allow_html=True)
 
         if not recent_runs:
-            st.markdown("<div style='text-align: center; padding: 2rem; color: #94A3B8; font-size: 0.85rem;'>No invoices submitted yet.</div>", unsafe_allow_html=True)
+            st.markdown("<div style='text-align: center; padding: 2rem; color: #94A3B8; font-size: 0.85rem;'>No supplier submissions match the selected filters.</div>", unsafe_allow_html=True)
         else:
-            # Set of vendors with open disputes or responses
             disputed_invoices = {d.get("invoice_number") for d in disputes}
             response_invoices = {r.get("invoice_number") for r in seller_responses}
 
@@ -605,7 +642,7 @@ def render_dashboard_page(
                 inv_no = run.get("invoice_number") or run.get("filename") or "INV-UNKNOWN"
                 vendor = run.get("vendor_name") or "Unverified Vendor"
                 po_no = run.get("po_number") or "None"
-                amount = f"₹{float(run.get('invoice_total') or 0.0):,.2f}"
+                amount = _format_amount(run)
 
                 created_at = run.get("created_at") or ""
                 date_str = "Nov 15, 2026, 10:24 AM"
@@ -618,50 +655,51 @@ def render_dashboard_page(
                         date_str = created_at[:10] + " " + created_at[11:16]
 
                 decision = (run.get("decision") or "PENDING REVIEW").upper()
-                if decision == "APPROVED":
+                rev_decision = (run.get("reviewer_decision") or "").upper()
+                if decision == "APPROVED" or rev_decision == "MANUALLY_APPROVED":
                     settle_badge = '<span class="badge-status-approved"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8"><polyline points="20 6 9 17 4 12"></polyline></svg>Payment Cleared</span>'
-                    collab_badge = '<span style="display:inline-flex; align-items:center; gap:4px; font-size:0.74rem; font-weight:700; color:#059669; background:rgba(16,185,129,0.12); padding:0.2rem 0.5rem; border-radius:6px;">✓ Ready for Net 30</span>'
+                    collab_badge = '<span style="display:inline-flex; align-items:center; gap:4px; font-size:0.74rem; font-weight:700; color:#059669; background:rgba(16,185,129,0.12); padding:0.2rem 0.5rem; border-radius:6px; white-space:nowrap;">✓ Ready for Net 30</span>'
                     btn_label = "View"
-                elif decision == "REJECTED":
+                elif decision == "REJECTED" or rev_decision == "MANUALLY_REJECTED":
                     settle_badge = '<span class="badge-status-rejected"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>Disputed / Hold</span>'
                     if inv_no in response_invoices or inv_no in disputed_invoices:
-                        collab_badge = '<span style="display:inline-flex; align-items:center; gap:4px; font-size:0.74rem; font-weight:700; color:#7C3AED; background:rgba(124,58,237,0.12); padding:0.2rem 0.5rem; border-radius:6px;">💬 Clarification Filed</span>'
+                        collab_badge = '<span style="display:inline-flex; align-items:center; gap:4px; font-size:0.74rem; font-weight:700; color:#7C3AED; background:rgba(124,58,237,0.12); padding:0.2rem 0.5rem; border-radius:6px; white-space:nowrap;">💬 Clarification Filed</span>'
                     else:
-                        collab_badge = '<span style="display:inline-flex; align-items:center; gap:4px; font-size:0.74rem; font-weight:600; color:#DC2626; background:rgba(239,68,68,0.1); padding:0.2rem 0.5rem; border-radius:6px;">Resolution Needed</span>'
+                        collab_badge = '<span style="display:inline-flex; align-items:center; gap:4px; font-size:0.74rem; font-weight:600; color:#DC2626; background:rgba(239,68,68,0.1); padding:0.2rem 0.5rem; border-radius:6px; white-space:nowrap;">Resolution Needed</span>'
                     btn_label = "Clarify"
                 else:
                     settle_badge = '<span class="badge-status-review"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>Under AP Review</span>'
-                    collab_badge = '<span style="display:inline-flex; align-items:center; gap:4px; font-size:0.74rem; font-weight:600; color:#64748B; background:rgba(241,245,249,0.9); padding:0.2rem 0.5rem; border-radius:6px;">AP Validation</span>'
+                    collab_badge = '<span style="display:inline-flex; align-items:center; gap:4px; font-size:0.74rem; font-weight:600; color:#64748B; background:rgba(241,245,249,0.9); padding:0.2rem 0.5rem; border-radius:6px; white-space:nowrap;">AP Validation</span>'
                     btn_label = "Track"
 
-                c1, c2, c3, c4, c5, c6, c7, c8 = st.columns([1.6, 1.9, 0.9, 1.1, 1.4, 1.4, 1.6, 0.9])
+                c1, c2, c3, c4, c5, c6, c7, c8 = st.columns([1.55, 1.85, 1.15, 1.05, 1.35, 1.35, 1.55, 0.95])
                 with c1:
-                    st.markdown(f"<div style='display: flex; align-items: center;'>{red_pdf_icon}<span style='font-family:\"JetBrains Mono\",monospace; font-size:0.8rem; font-weight:700; color:#0F172A;'>{inv_no}</span></div>", unsafe_allow_html=True)
+                    st.markdown(f"<div style='display: flex; align-items: center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;'>{red_pdf_icon}<span style='font-family:\"JetBrains Mono\",monospace; font-size:0.8rem; font-weight:700; color:#0F172A;'>{inv_no}</span></div>", unsafe_allow_html=True)
                 with c2:
                     st.markdown(f"<span style='font-size:0.82rem; font-weight:600; color:#1E293B; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block;' title='{vendor}'>{vendor}</span>", unsafe_allow_html=True)
                 with c3:
-                    po_disp = f"<span style='font-family:\"JetBrains Mono\",monospace; font-size:0.78rem; color:#475569;'>{po_no}</span>" if po_no != "None" else "<span style='color:#94A3B8; font-size:0.78rem;'>N/A</span>"
+                    po_disp = f"<span style='font-family:\"JetBrains Mono\",monospace; font-size:0.78rem; color:#475569; white-space:nowrap;'>{po_no}</span>" if po_no != "None" else "<span style='color:#94A3B8; font-size:0.78rem;'>N/A</span>"
                     st.markdown(po_disp, unsafe_allow_html=True)
                 with c4:
-                    st.markdown(f"<div style='text-align:right; font-size:0.84rem; font-weight:700; color:#0F172A; font-variant-numeric:tabular-nums;'>{amount}</div>", unsafe_allow_html=True)
+                    st.markdown(f"<div style='text-align:right; font-size:0.84rem; font-weight:700; color:#0F172A; font-variant-numeric:tabular-nums; white-space:nowrap;'>{amount}</div>", unsafe_allow_html=True)
                 with c5:
-                    st.markdown(f"<span style='font-size:0.76rem; color:#64748B;'>{date_str}</span>", unsafe_allow_html=True)
+                    st.markdown(f"<span style='font-size:0.76rem; color:#64748B; white-space:nowrap;'>{date_str}</span>", unsafe_allow_html=True)
                 with c6:
                     st.markdown(settle_badge, unsafe_allow_html=True)
                 with c7:
                     st.markdown(collab_badge, unsafe_allow_html=True)
                 with c8:
                     if st.button(btn_label, key=f"btn_seller_act_{run.get('run_id')}", use_container_width=True):
-                        if decision == "REJECTED" or inv_no in response_invoices or inv_no in disputed_invoices:
-                            st.session_state["sidebar_nav"] = "Seller Responses"
-                            st.session_state["current_page"] = "Seller Responses"
+                        if btn_label == "Clarify":
+                            st.session_state["nav_source"] = "Overview"
+                            st.session_state["nav_target"] = "Seller Responses"
                             st.rerun()
-                        elif decision == "PENDING REVIEW":
+                        elif btn_label == "Track":
                             if on_view_run:
-                                on_view_run(run.get("run_id"))
+                                on_view_run(run.get("run_id"), target_nav="Review Queue")
                         else:
                             if on_view_run:
-                                on_view_run(run.get("run_id"))
+                                on_view_run(run.get("run_id"), target_nav="Invoices & History")
 
         st.markdown("</div>", unsafe_allow_html=True)
 
@@ -680,8 +718,8 @@ def render_dashboard_page(
                 """, unsafe_allow_html=True)
             with col_sr_btn:
                 if st.button("Open Collaboration Hub →", key="btn_nav_collab_hub", use_container_width=True):
-                    st.session_state["sidebar_nav"] = "Seller Responses"
-                    st.session_state["current_page"] = "Seller Responses"
+                    st.session_state["nav_source"] = "Overview"
+                    st.session_state["nav_target"] = "Seller Responses"
                     st.rerun()
 
             for sr in seller_responses[:2]:
@@ -718,22 +756,45 @@ def render_dashboard_page(
                 """, unsafe_allow_html=True)
 
     else:
-        # Buyer View Table (Image 5)
-        table_header_html = (
-            '<div class="activity-table-card" id="recent-activity">'
-            '<div class="table-top-toolbar">'
-            '<div class="panel-title-group">'
-            '<div style="width: 32px; height: 32px; border-radius: 8px; background: rgba(99, 102, 241, 0.12); display: flex; align-items: center; justify-content: center;">'
-            '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#6366F1" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>'
-            '</div>'
-            '<span style="font-size: 1.05rem; font-weight: 800; color: #0F172A;">Recent Processing Activity</span>'
-            '</div>'
-            '<div class="table-filter-cluster">'
-            '<div class="filter-pill-dropdown">All Decisions <span style="font-size: 0.65rem; color: #64748B;">▼</span></div>'
-            '<div class="filter-pill-dropdown">📅 Last 7 Days <span style="font-size: 0.65rem; color: #64748B;">▼</span></div>'
-            '<span style="font-size: 0.82rem; font-weight: 600; color: #6366F1; cursor: pointer; margin-left: 0.4rem;">View Full History →</span>'
-            '</div>'
-            '</div>'
+        # Buyer View Table with working interactive filters
+        st.markdown('<div id="recent-activity" style="height: 0.65rem;"></div>', unsafe_allow_html=True)
+        tb_title, tb_f1, tb_f2, tb_link = st.columns([2.3, 1.3, 1.3, 1.1])
+        with tb_title:
+            st.markdown(
+                '<div class="panel-title-group" style="padding-top:0.25rem;">'
+                '<div style="width: 32px; height: 32px; border-radius: 8px; background: rgba(99, 102, 241, 0.12); display: flex; align-items: center; justify-content: center;">'
+                '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#6366F1" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>'
+                '</div>'
+                '<span style="font-size: 1.05rem; font-weight: 800; color: #0F172A;">Recent Processing Activity</span>'
+                '</div>',
+                unsafe_allow_html=True
+            )
+        with tb_f1:
+            buyer_dec_flt = st.selectbox(
+                "Decision Filter",
+                options=["All Decisions", "APPROVED", "PENDING REVIEW", "REJECTED"],
+                label_visibility="collapsed",
+                key="ov_buyer_dec_flt"
+            )
+        with tb_f2:
+            buyer_limit_flt = st.selectbox(
+                "Row Count",
+                options=["Latest 8 Runs", "Latest 15 Runs", "Latest 30 Runs"],
+                label_visibility="collapsed",
+                key="ov_buyer_limit_flt"
+            )
+        with tb_link:
+            if st.button("View Full History →", key="btn_ov_full_hist", use_container_width=True):
+                if on_navigate_history:
+                    on_navigate_history()
+
+        limit_num = 8 if "8" in buyer_limit_flt else (15 if "15" in buyer_limit_flt else 30)
+        recent_runs = repository.list_runs(
+            decision_filter=buyer_dec_flt if buyer_dec_flt != "All Decisions" else None,
+            limit=limit_num
+        )
+
+        st.markdown(
             '<div class="ent-table-head">'
             '<div>Invoice No.</div>'
             '<div>Vendor</div>'
@@ -743,9 +804,9 @@ def render_dashboard_page(
             '<div>Decision</div>'
             '<div>Key Remark</div>'
             '<div style="text-align: center;">Action</div>'
-            '</div>'
+            '</div>',
+            unsafe_allow_html=True
         )
-        st.markdown(table_header_html, unsafe_allow_html=True)
 
         if not recent_runs:
             st.markdown("<div style='text-align: center; padding: 2rem; color: #94A3B8; font-size: 0.85rem;'>No invoices matching selected filter.</div>", unsafe_allow_html=True)
@@ -754,9 +815,8 @@ def render_dashboard_page(
                 inv_no = run.get("invoice_number") or run.get("filename") or "INV-UNKNOWN"
                 vendor = run.get("vendor_name") or "Unverified Vendor"
                 po_no = run.get("po_number") or "None"
-                amount = f"₹{float(run.get('invoice_total') or 0.0):,.2f}"
+                amount = _format_amount(run)
 
-                # Format processed date like Image 5 (e.g. "Nov 15, 2026, 10:24 AM")
                 created_at = run.get("created_at") or ""
                 date_str = "Nov 15, 2026, 10:24 AM"
                 if len(created_at) >= 16:
@@ -769,11 +829,14 @@ def render_dashboard_page(
 
                 # Decision badge with semantic icon (Image 5)
                 decision = (run.get("decision") or "PENDING REVIEW").upper()
-                if decision == "APPROVED":
-                    dec_badge = '<span class="badge-status-approved"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8"><polyline points="20 6 9 17 4 12"></polyline></svg>Auto-Approved</span>'
+                rev_dec = (run.get("reviewer_decision") or "").upper()
+                if decision == "APPROVED" or rev_dec == "MANUALLY_APPROVED":
+                    lbl = "Manually Approved" if rev_dec == "MANUALLY_APPROVED" else "Auto-Approved"
+                    dec_badge = f'<span class="badge-status-approved"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8"><polyline points="20 6 9 17 4 12"></polyline></svg>{lbl}</span>'
                     btn_label = "View"
-                elif decision == "REJECTED":
-                    dec_badge = '<span class="badge-status-rejected"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>Rejected</span>'
+                elif decision == "REJECTED" or rev_dec == "MANUALLY_REJECTED":
+                    lbl = "Manually Rejected" if rev_dec == "MANUALLY_REJECTED" else "Rejected"
+                    dec_badge = f'<span class="badge-status-rejected"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>{lbl}</span>'
                     btn_label = "View"
                 else:
                     dec_badge = '<span class="badge-status-review"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>Pending Review</span>'
@@ -794,27 +857,28 @@ def render_dashboard_page(
                 elif decision == "APPROVED":
                     remark = "All checks passed"
                 else:
-                    remark = run.get("explanation", "")[:28] + "..." if len(run.get("explanation", "")) > 28 else (run.get("explanation") or "Within tolerance (2%)")
+                    remark = run.get("explanation", "")[:28] + "..." if len(run.get("explanation", "")) > 28 else (run.get("explanation") or "Review required")
 
-                c1, c2, c3, c4, c5, c6, c7, c8 = st.columns([1.6, 1.9, 0.9, 1.1, 1.4, 1.4, 1.6, 0.9])
+                c1, c2, c3, c4, c5, c6, c7, c8 = st.columns([1.55, 1.85, 1.15, 1.05, 1.35, 1.35, 1.55, 0.95])
                 with c1:
-                    st.markdown(f"<div style='display: flex; align-items: center;'>{red_pdf_icon}<span style='font-family:\"JetBrains Mono\",monospace; font-size:0.8rem; font-weight:700; color:#0F172A;'>{inv_no}</span></div>", unsafe_allow_html=True)
+                    st.markdown(f"<div style='display: flex; align-items: center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;'>{red_pdf_icon}<span style='font-family:\"JetBrains Mono\",monospace; font-size:0.8rem; font-weight:700; color:#0F172A;'>{inv_no}</span></div>", unsafe_allow_html=True)
                 with c2:
                     st.markdown(f"<span style='font-size:0.82rem; font-weight:600; color:#1E293B; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block;' title='{vendor}'>{vendor}</span>", unsafe_allow_html=True)
                 with c3:
-                    po_disp = f"<span style='font-family:\"JetBrains Mono\",monospace; font-size:0.78rem; color:#475569;'>{po_no}</span>" if po_no != "None" else "<span style='color:#94A3B8; font-size:0.78rem;'>N/A</span>"
+                    po_disp = f"<span style='font-family:\"JetBrains Mono\",monospace; font-size:0.78rem; color:#475569; white-space:nowrap;'>{po_no}</span>" if po_no != "None" else "<span style='color:#94A3B8; font-size:0.78rem;'>N/A</span>"
                     st.markdown(po_disp, unsafe_allow_html=True)
                 with c4:
-                    st.markdown(f"<div style='text-align:right; font-size:0.84rem; font-weight:700; color:#0F172A; font-variant-numeric:tabular-nums;'>{amount}</div>", unsafe_allow_html=True)
+                    st.markdown(f"<div style='text-align:right; font-size:0.84rem; font-weight:700; color:#0F172A; font-variant-numeric:tabular-nums; white-space:nowrap;'>{amount}</div>", unsafe_allow_html=True)
                 with c5:
-                    st.markdown(f"<span style='font-size:0.76rem; color:#64748B;'>{date_str}</span>", unsafe_allow_html=True)
+                    st.markdown(f"<span style='font-size:0.76rem; color:#64748B; white-space:nowrap;'>{date_str}</span>", unsafe_allow_html=True)
                 with c6:
                     st.markdown(dec_badge, unsafe_allow_html=True)
                 with c7:
-                    st.markdown(f"<span style='font-size:0.76rem; color:#475569;' title='{remark}'>{remark}</span>", unsafe_allow_html=True)
+                    st.markdown(f"<span style='font-size:0.76rem; color:#475569; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;' title='{remark}'>{remark}</span>", unsafe_allow_html=True)
                 with c8:
                     if st.button(btn_label, key=f"btn_act_{run.get('run_id')}", use_container_width=True):
                         if on_view_run:
-                            on_view_run(run.get("run_id"))
+                            target = "Review Queue" if btn_label == "Review" else "Invoices & History"
+                            on_view_run(run.get("run_id"), target_nav=target)
 
         st.markdown("</div>", unsafe_allow_html=True)

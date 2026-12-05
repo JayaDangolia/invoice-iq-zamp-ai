@@ -25,7 +25,8 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Local test screenshots / scratch artifacts
+# Local test screenshots / scratch artifacts & session upload cache
 tests/screenshots/
 TEST_CLICK_OPT2.png
+data/uploaded_invoices/
 *.log

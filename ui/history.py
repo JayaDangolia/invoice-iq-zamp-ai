@@ -1,7 +1,9 @@
 from typing import Any, Dict, List, Optional
 import streamlit as st
 import pandas as pd
+from config.settings import SAMPLE_INVOICES_DIR, UPLOADED_INVOICES_DIR
 from database.repository import InvoiceRepository
+from services.pdf_reader import PDFReaderService
 from services.reporting_service import ReportingService
 from ui.components import (
     render_app_header,
@@ -18,6 +20,17 @@ def render_history_page(
     # 1. Top Enterprise Breadcrumb Bar
     render_app_header("Invoices & History")
 
+    # Handle programmatic status filter updates before selectbox instantiation
+    status_options = ["ALL", "APPROVED", "PENDING REVIEW", "REJECTED"]
+    if st.session_state.get("pending_history_status"):
+        target_flt = st.session_state.pop("pending_history_status")
+        if target_flt in status_options:
+            st.session_state["hist_status_select"] = target_flt
+            st.session_state["history_status_flt"] = target_flt
+    if "hist_status_select" not in st.session_state:
+        init_flt = st.session_state.get("history_status_flt", "ALL")
+        st.session_state["hist_status_select"] = init_flt if init_flt in status_options else "ALL"
+
     # 2. Filter Bar
     st.markdown('<div class="table-container-card" style="padding: 1rem 1.25rem; margin-bottom: 1.25rem;">', unsafe_allow_html=True)
     f_col1, f_col2, f_col3 = st.columns([2.5, 1.2, 1.3])
@@ -26,20 +39,23 @@ def render_history_page(
         search_query = st.text_input(
             "Search Records",
             placeholder="Search by Invoice #, Run ID, Vendor name...",
-            label_visibility="collapsed"
+            label_visibility="collapsed",
+            key="hist_search_input"
         )
     with f_col2:
         decision_filter = st.selectbox(
             "Status Filter",
-            options=["ALL", "APPROVED", "PENDING REVIEW", "REJECTED"],
-            index=0,
+            options=status_options,
+            key="hist_status_select",
             label_visibility="collapsed"
         )
+        st.session_state["history_status_flt"] = decision_filter
     with f_col3:
         vendor_filter = st.selectbox(
             "Vendor Filter",
             options=["ALL", "TechCorp", "Apex Cloud", "GreenLogistics", "Bharat Security", "Synergy", "Quantum"],
             index=0,
+            key="hist_vendor_select",
             label_visibility="collapsed"
         )
     st.markdown("</div>", unsafe_allow_html=True)
@@ -80,7 +96,8 @@ def render_history_page(
             icon_svg='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>'
         ), unsafe_allow_html=True)
         if st.button("● All Ledger Runs", key="kpi_card_hist_all", use_container_width=True):
-            st.session_state["history_status_flt"] = "ALL"
+            st.session_state["pending_history_status"] = "ALL"
+            st.session_state["active_run_id"] = None
             st.rerun()
     with m2:
         st.markdown(render_summary_kpi_card(
@@ -90,8 +107,9 @@ def render_history_page(
             theme="green",
             icon_svg='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>'
         ), unsafe_allow_html=True)
-        if st.button("● Transaction Volume", key="kpi_card_hist_vol", use_container_width=True):
-            st.session_state["history_status_flt"] = "ALL"
+        if st.button("● Approved Volume", key="kpi_card_hist_vol", use_container_width=True):
+            st.session_state["pending_history_status"] = "APPROVED"
+            st.session_state["active_run_id"] = None
             st.rerun()
     with m3:
         st.markdown(render_summary_kpi_card(
@@ -101,8 +119,9 @@ def render_history_page(
             theme="purple",
             icon_svg='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#7C3AED" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>'
         ), unsafe_allow_html=True)
-        if st.button("● Execution Speed", key="kpi_card_hist_perf", use_container_width=True):
-            st.session_state["history_status_flt"] = "ALL"
+        if st.button("● Pending Exceptions", key="kpi_card_hist_perf", use_container_width=True):
+            st.session_state["pending_history_status"] = "PENDING REVIEW"
+            st.session_state["active_run_id"] = None
             st.rerun()
 
     st.markdown("<div style='height: 1.25rem;'></div>", unsafe_allow_html=True)
@@ -118,7 +137,10 @@ def render_history_page(
     st.markdown(f"<div style='font-size: 0.85rem; color: #64748B; margin-bottom: 0.75rem; font-weight: 600;'>Showing <b>{len(runs)}</b> execution record(s)</div>", unsafe_allow_html=True)
 
     for run in runs:
-        run_title = f"{run.get('decision')} · {run.get('invoice_number') or 'N/A'} · {run.get('vendor_name') or 'Unknown'} (₹{run.get('invoice_total', 0.0):,.2f}) — {run.get('run_id')}"
+        raw_tot = run.get("invoice_total")
+        ext_tot = (run.get("extracted_data") or {}).get("invoice_total")
+        amt_str = "Missing Amount" if (raw_tot is None or (ext_tot is None and float(raw_tot) == 0.0)) else f"₹{float(raw_tot):,.2f}"
+        run_title = f"{run.get('decision')} · {run.get('invoice_number') or 'N/A'} · {run.get('vendor_name') or 'Unknown'} ({amt_str}) — {run.get('run_id')}"
         is_expanded = (selected_run_id == run.get("run_id"))
 
         with st.expander(run_title, expanded=is_expanded):
@@ -188,13 +210,43 @@ def _render_run_details(run: Dict[str, Any], repository: InvoiceRepository) -> N
             })
         st.dataframe(pd.DataFrame(evt_rows), use_container_width=True, hide_index=True)
 
-    # Download CSV Report
+    # Download CSV Report & Source PDF
     st.markdown("<div style='height: 0.5rem;'></div>", unsafe_allow_html=True)
     csv_report = ReportingService.generate_csv_report(run)
-    st.download_button(
-        label=f"Download Audit Report ({run.get('run_id')}.csv)",
-        data=csv_report,
-        file_name=f"AuditReport_{run.get('run_id')}.csv",
-        mime="text/csv",
-        key=f"dl_hist_{run.get('run_id')}"
-    )
+    filename = run.get("filename") or ""
+    fhash = run.get("file_hash") or ""
+    pdf_bytes = None
+    for candidate_path in (
+        UPLOADED_INVOICES_DIR / f"{fhash}.pdf",
+        SAMPLE_INVOICES_DIR / filename,
+    ):
+        if candidate_path.is_file():
+            pdf_bytes = candidate_path.read_bytes()
+            break
+
+    dl_c1, dl_c2 = st.columns(2)
+    with dl_c1:
+        st.download_button(
+            label=f"Download Audit Report ({run.get('run_id')}.csv)",
+            data=csv_report,
+            file_name=f"AuditReport_{run.get('run_id')}.csv",
+            mime="text/csv",
+            key=f"dl_hist_{run.get('run_id')}",
+            use_container_width=True
+        )
+    with dl_c2:
+        if pdf_bytes:
+            st.download_button(
+                label=f"Download Source PDF ({filename})",
+                data=pdf_bytes,
+                file_name=filename or f"{run.get('run_id')}.pdf",
+                mime="application/pdf",
+                key=f"dl_pdf_hist_{run.get('run_id')}",
+                use_container_width=True
+            )
+            with st.expander("Preview Source PDF Page 1", expanded=False):
+                try:
+                    img_bytes = PDFReaderService().render_page_image(pdf_bytes, page_number=0, dpi=120)
+                    st.image(img_bytes, caption=filename, use_container_width=True)
+                except Exception as e:
+                    st.info(f"PDF preview unavailable: {e}")

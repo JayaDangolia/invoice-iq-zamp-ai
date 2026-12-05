@@ -36,6 +36,16 @@ def render_disputes_page(repository: InvoiceRepository) -> None:
     total_disputed_val = sum(float(d.get("disputed_amount") or 0.0) for d in disputes)
     open_val = sum(float(d.get("disputed_amount") or 0.0) for d in open_disputes)
 
+    dsp_opts = ["ALL", "OPEN", "RESOLVED"]
+    if st.session_state.get("pending_dsp_status"):
+        d_target = st.session_state.pop("pending_dsp_status")
+        if d_target in dsp_opts:
+            st.session_state["dsp_status_select"] = d_target
+            st.session_state["dispute_status_flt"] = d_target
+    if "dsp_status_select" not in st.session_state:
+        init_ds = st.session_state.get("dispute_status_flt", "ALL")
+        st.session_state["dsp_status_select"] = init_ds if init_ds in dsp_opts else "ALL"
+
     c1, c2, c3, c4 = st.columns(4)
     with c1:
         st.markdown(render_summary_kpi_card(
@@ -46,7 +56,7 @@ def render_disputes_page(repository: InvoiceRepository) -> None:
             icon_svg='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v1"></path><path d="M18 8h4a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-4"></path><path d="M7 11h6"></path><path d="M7 15h4"></path></svg>'
         ), unsafe_allow_html=True)
         if st.button("● All Disputes", key="kpi_card_dsp_all", use_container_width=True):
-            st.session_state["dispute_status_flt"] = "ALL"
+            st.session_state["pending_dsp_status"] = "ALL"
             st.session_state["selected_dispute_id"] = None
             st.rerun()
     with c2:
@@ -59,7 +69,7 @@ def render_disputes_page(repository: InvoiceRepository) -> None:
             icon_svg='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#DC2626" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>'
         ), unsafe_allow_html=True)
         if st.button("● Open Claims", key="kpi_card_dsp_open", use_container_width=True):
-            st.session_state["dispute_status_flt"] = "OPEN"
+            st.session_state["pending_dsp_status"] = "OPEN"
             st.session_state["selected_dispute_id"] = None
             st.rerun()
     with c3:
@@ -72,7 +82,7 @@ def render_disputes_page(repository: InvoiceRepository) -> None:
             icon_svg='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>'
         ), unsafe_allow_html=True)
         if st.button("● Settled Claims", key="kpi_card_dsp_res", use_container_width=True):
-            st.session_state["dispute_status_flt"] = "RESOLVED"
+            st.session_state["pending_dsp_status"] = "RESOLVED"
             st.session_state["selected_dispute_id"] = None
             st.rerun()
     with c4:
@@ -84,7 +94,7 @@ def render_disputes_page(repository: InvoiceRepository) -> None:
             icon_svg='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#7C3AED" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>'
         ), unsafe_allow_html=True)
         if st.button("● Exposure View", key="kpi_card_dsp_exp", use_container_width=True):
-            st.session_state["dispute_status_flt"] = "OPEN"
+            st.session_state["pending_dsp_status"] = "OPEN"
             st.session_state["selected_dispute_id"] = None
             st.rerun()
 
@@ -97,15 +107,13 @@ def render_disputes_page(repository: InvoiceRepository) -> None:
         search_d = st.text_input(
             "Search Disputes",
             placeholder="Search by vendor name, invoice number, dispute ID, or reason...",
-            label_visibility="collapsed"
+            label_visibility="collapsed",
+            key="dsp_search_input"
         )
     with f2:
-        dsp_opts = ["ALL", "OPEN", "RESOLVED"]
-        default_d_idx = dsp_opts.index(st.session_state.get("dispute_status_flt", "ALL")) if st.session_state.get("dispute_status_flt", "ALL") in dsp_opts else 0
         status_d = st.selectbox(
             "Dispute Status Filter",
             options=dsp_opts,
-            index=default_d_idx,
             label_visibility="collapsed",
             key="dsp_status_select"
         )

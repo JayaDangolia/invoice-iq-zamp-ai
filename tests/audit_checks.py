@@ -63,7 +63,8 @@ def run_all_audit_checks():
     db_runs = c.fetchall()
     print(f"Found {len(db_runs)} persistent runs in invoice_runs table:")
     for r in db_runs:
-        print(f"  • {r[0]} | {r[1]:<45} | {r[2]:<15} | {r[3]:<35} | ₹{r[4]:>10,.2f} | Reviewer: {r[5]}")
+        amt_disp = f"₹{r[4]:>10,.2f}" if r[4] is not None else "   MISSING "
+        print(f"  • {r[0]} | {r[1]:<45} | {r[2]:<15} | {r[3]:<35} | {amt_disp} | Reviewer: {r[5]}")
 
     # -------------------------------------------------------------
     # AUDIT CHECK 3: SAMPLE INVOICES DECISIONS CONFIRMATION

@@ -127,6 +127,40 @@ class DecisionEngine:
                 recommended_action="Review physical document to manually record missing required fields.",
                 decision_timestamp=now_iso
             )
+        elif extracted.invoice_total <= 0:
+            failed_checks.append(f"Amount Validation: Extracted total (₹{extracted.invoice_total:,.2f}) is zero or negative.")
+            reason_code = "INVALID_INVOICE_AMOUNT"
+            explanation = (
+                f"Invoice [{extracted.invoice_number}] from [{vendor.legal_name}] could not be auto-approved because "
+                f"the extracted invoice total is ₹{extracted.invoice_total:,.2f}. Manual verification is required."
+            )
+            return DecisionResult(
+                decision=DecisionOutcome.PENDING_REVIEW,
+                reason_code=reason_code,
+                explanation=explanation,
+                passed_checks=passed_checks,
+                failed_checks=failed_checks,
+                warnings=warnings,
+                recommended_action="Inspect document to confirm valid positive payable amount.",
+                decision_timestamp=now_iso
+            )
+        elif extracted.extraction_evidence.get("low_reliability"):
+            failed_checks.append("AI Extraction Guard: Extracted total or critical field could not be verified in source text.")
+            reason_code = "UNRELIABLE_AI_EXTRACTION"
+            explanation = (
+                f"AI extraction returned data for invoice [{extracted.invoice_number}] that failed source-text grounding checks. "
+                "Human specialist verification is required before financial approval."
+            )
+            return DecisionResult(
+                decision=DecisionOutcome.PENDING_REVIEW,
+                reason_code=reason_code,
+                explanation=explanation,
+                passed_checks=passed_checks,
+                failed_checks=failed_checks,
+                warnings=warnings,
+                recommended_action="Cross-check extracted values directly against the PDF document.",
+                decision_timestamp=now_iso
+            )
         else:
             passed_checks.append("Mandatory Fields: All required metadata fields are populated.")
 

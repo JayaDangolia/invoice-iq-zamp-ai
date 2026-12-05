@@ -88,92 +88,93 @@ def render_seller_responses_page(repository: InvoiceRepository) -> None:
     st.markdown("<div style='height: 1.5rem;'></div>", unsafe_allow_html=True)
 
     # 3. Active Pending Responses Section
-    st.markdown("""
-    <div style="font-weight: 700; font-size: 1.1rem; color: #0F172A; margin-bottom: 0.85rem;">
-        Pending Supplier Explanations
-    </div>
-    """, unsafe_allow_html=True)
-
-    if not pending_responses:
+    if sr_mode in ("ALL", "PENDING"):
         st.markdown("""
-        <div class="table-container-card" style="padding: 2.5rem; text-align: center; color: #64748B;">
-            <div style="font-weight: 600; color: #059669; font-size: 1.05rem; margin-bottom: 0.25rem;">All Vendor Responses Actioned</div>
-            <div style="font-size: 0.85rem;">There are no outstanding supplier clarifications requiring buyer action.</div>
+        <div style="font-weight: 700; font-size: 1.1rem; color: #0F172A; margin-bottom: 0.85rem;">
+            Pending Supplier Explanations
         </div>
         """, unsafe_allow_html=True)
-    else:
-        for resp in pending_responses:
-            resp_id = resp.get("response_id")
-            vname = resp.get("vendor_name")
-            inv_num = resp.get("invoice_number")
-            po_num = resp.get("po_number") or "N/A"
-            disc_type = resp.get("discrepancy_type")
-            amt = float(resp.get("disputed_amount") or 0.0)
-            expl = resp.get("vendor_explanation")
-            evidence = resp.get("evidence_file")
-            created = resp.get("created_at")
 
-            card_html = (
-                '<div class="table-container-card" style="padding: 1.35rem 1.6rem; margin-bottom: 0.85rem; border: 1.5px solid #CBD5E1; box-shadow: 0 4px 14px rgba(0,0,0,0.03);">'
-                '<div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.85rem; border-bottom: 1px solid #F1F5F9; padding-bottom: 0.75rem;">'
-                '<div>'
-                f'<div style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: #4338CA; font-weight: 700;">Case {resp_id} · Submitted {created}</div>'
-                f'<div style="font-size: 1.15rem; font-weight: 700; color: #0F172A; margin-top: 0.2rem;">{vname} · Invoice <span style="font-family: JetBrains Mono; color: #1E293B;">{inv_num}</span></div>'
-                f'<div style="font-size: 0.8rem; color: #64748B; margin-top: 0.15rem;">PO Reference: <b style="color: #334155;">{po_num}</b> · Disputed Amount: <b style="color: #0F172A;">₹{amt:,.2f}</b></div>'
-                '</div>'
-                '<div>'
-                '<span class="badge-status-review">AWAITING BUYER DECISION</span>'
-                '</div>'
-                '</div>'
-                '<div style="background: #F8FAFC; border-left: 4px solid #6366F1; border-radius: 0 8px 8px 0; padding: 0.95rem 1.15rem;">'
-                f'<div style="font-size: 0.75rem; font-weight: 700; color: #4338CA; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.25rem;">Exception: {disc_type}</div>'
-                f'<div style="font-size: 0.88rem; color: #1E293B; line-height: 1.5;"><b>Vendor Clarification:</b> "{expl}"</div>'
-                '<div style="margin-top: 0.5rem; display: flex; align-items: center; gap: 0.5rem;">'
-                '<span style="font-size: 0.74rem; font-weight: 600; color: #64748B;">Attached Supporting Document:</span>'
-                f'<span style="font-size: 0.74rem; font-weight: 600; color: #4338CA; background: #EEF2FF; border: 1px solid #C7D2FE; border-radius: 4px; padding: 2px 8px; font-family: monospace;">📄 {evidence}</span>'
-                '</div>'
-                '</div>'
-                '</div>'
-            )
-            st.markdown(card_html, unsafe_allow_html=True)
+        if not pending_responses:
+            st.markdown("""
+            <div class="table-container-card" style="padding: 2.5rem; text-align: center; color: #64748B;">
+                <div style="font-weight: 600; color: #059669; font-size: 1.05rem; margin-bottom: 0.25rem;">All Vendor Responses Actioned</div>
+                <div style="font-size: 0.85rem;">There are no outstanding supplier clarifications requiring buyer action.</div>
+            </div>
+            """, unsafe_allow_html=True)
+        else:
+            for resp in pending_responses:
+                resp_id = resp.get("response_id")
+                vname = resp.get("vendor_name")
+                inv_num = resp.get("invoice_number")
+                po_num = resp.get("po_number") or "N/A"
+                disc_type = resp.get("discrepancy_type")
+                amt = float(resp.get("disputed_amount") or 0.0)
+                expl = resp.get("vendor_explanation")
+                evidence = resp.get("evidence_file")
+                created = resp.get("created_at")
 
-            col_notes, col_btns = st.columns([2, 1.2])
-            with col_notes:
-                buyer_note = st.text_input(
-                    "Buyer Review Rationale",
-                    placeholder="Enter audit notes for settling or contesting this explanation...",
-                    key=f"note_{resp_id}"
+                card_html = (
+                    '<div class="table-container-card" style="padding: 1.35rem 1.6rem; margin-bottom: 0.85rem; border: 1.5px solid #CBD5E1; box-shadow: 0 4px 14px rgba(0,0,0,0.03);">'
+                    '<div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.85rem; border-bottom: 1px solid #F1F5F9; padding-bottom: 0.75rem;">'
+                    '<div>'
+                    f'<div style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: #4338CA; font-weight: 700;">Case {resp_id} · Submitted {created}</div>'
+                    f'<div style="font-size: 1.15rem; font-weight: 700; color: #0F172A; margin-top: 0.2rem;">{vname} · Invoice <span style="font-family: JetBrains Mono; color: #1E293B;">{inv_num}</span></div>'
+                    f'<div style="font-size: 0.8rem; color: #64748B; margin-top: 0.15rem;">PO Reference: <b style="color: #334155;">{po_num}</b> · Disputed Amount: <b style="color: #0F172A;">₹{amt:,.2f}</b></div>'
+                    '</div>'
+                    '<div>'
+                    '<span class="badge-status-review">AWAITING BUYER DECISION</span>'
+                    '</div>'
+                    '</div>'
+                    '<div style="background: #F8FAFC; border-left: 4px solid #6366F1; border-radius: 0 8px 8px 0; padding: 0.95rem 1.15rem;">'
+                    f'<div style="font-size: 0.75rem; font-weight: 700; color: #4338CA; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.25rem;">Exception: {disc_type}</div>'
+                    f'<div style="font-size: 0.88rem; color: #1E293B; line-height: 1.5;"><b>Vendor Clarification:</b> "{expl}"</div>'
+                    '<div style="margin-top: 0.5rem; display: flex; align-items: center; gap: 0.5rem;">'
+                    '<span style="font-size: 0.74rem; font-weight: 600; color: #64748B;">Attached Supporting Document:</span>'
+                    f'<span style="font-size: 0.74rem; font-weight: 600; color: #4338CA; background: #EEF2FF; border: 1px solid #C7D2FE; border-radius: 4px; padding: 2px 8px; font-family: monospace;">📄 {evidence}</span>'
+                    '</div>'
+                    '</div>'
+                    '</div>'
                 )
-            with col_btns:
-                st.markdown("<div style='height: 1.7rem;'></div>", unsafe_allow_html=True)
-                btn_accept, btn_credit = st.columns(2)
-                with btn_accept:
-                    if st.button("Accept & Settle", key=f"btn_acc_{resp_id}", type="primary", use_container_width=True):
-                        note_to_save = buyer_note.strip() or "Accepted vendor explanation and supporting change order documentation."
-                        repository.update_seller_response_action(
-                            response_id=resp_id,
-                            action="ACCEPTED_AND_APPROVED",
-                            notes=note_to_save,
-                            approve_invoice=True
-                        )
-                        st.success(f"Case {resp_id} settled and invoice approved in SQLite.")
-                        st.rerun()
-                with btn_credit:
-                    if st.button("Request Credit Note", key=f"btn_cr_{resp_id}", use_container_width=True):
-                        note_to_save = buyer_note.strip() or "Explanation rejected; formal credit note requested from vendor."
-                        repository.update_seller_response_action(
-                            response_id=resp_id,
-                            action="REQUESTED_CREDIT_NOTE",
-                            notes=note_to_save,
-                            approve_invoice=False
-                        )
-                        st.warning(f"Credit note requested for Case {resp_id}.")
-                        st.rerun()
+                st.markdown(card_html, unsafe_allow_html=True)
 
-            st.markdown("<div style='margin-bottom: 1.5rem;'></div>", unsafe_allow_html=True)
+                col_notes, col_btns = st.columns([2, 1.2])
+                with col_notes:
+                    buyer_note = st.text_input(
+                        "Buyer Review Rationale",
+                        placeholder="Enter audit notes for settling or contesting this explanation...",
+                        key=f"note_{resp_id}"
+                    )
+                with col_btns:
+                    st.markdown("<div style='height: 1.7rem;'></div>", unsafe_allow_html=True)
+                    btn_accept, btn_credit = st.columns(2)
+                    with btn_accept:
+                        if st.button("Accept & Settle", key=f"btn_acc_{resp_id}", type="primary", use_container_width=True):
+                            note_to_save = buyer_note.strip() or "Accepted vendor explanation and supporting change order documentation."
+                            repository.update_seller_response_action(
+                                response_id=resp_id,
+                                action="ACCEPTED_AND_APPROVED",
+                                notes=note_to_save,
+                                approve_invoice=True
+                            )
+                            st.success(f"Case {resp_id} settled and invoice approved in SQLite.")
+                            st.rerun()
+                    with btn_credit:
+                        if st.button("Request Credit Note", key=f"btn_cr_{resp_id}", use_container_width=True):
+                            note_to_save = buyer_note.strip() or "Explanation rejected; formal credit note requested from vendor."
+                            repository.update_seller_response_action(
+                                response_id=resp_id,
+                                action="REQUESTED_CREDIT_NOTE",
+                                notes=note_to_save,
+                                approve_invoice=False
+                            )
+                            st.warning(f"Credit note requested for Case {resp_id}.")
+                            st.rerun()
+
+                st.markdown("<div style='margin-bottom: 1.5rem;'></div>", unsafe_allow_html=True)
 
     # 4. Resolved / Settled Responses History
-    if resolved_responses:
+    if resolved_responses and sr_mode in ("ALL", "RESOLVED"):
         st.markdown("<div style='height: 1.25rem;'></div>", unsafe_allow_html=True)
         st.markdown("""
         <div style="font-weight: 700; font-size: 1.05rem; color: #0F172A; margin-bottom: 0.85rem;">

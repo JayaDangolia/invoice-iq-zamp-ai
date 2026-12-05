@@ -22,7 +22,30 @@ class ReconciliationService:
         Enforces decimal precision, supports partial invoicing against open PO balances,
         and evaluates configurable financial tolerance boundaries.
         """
-        inv_total = extracted.invoice_total or Decimal("0.00")
+        if extracted.invoice_total is None:
+            return ReconciliationResult(
+                invoice_total=Decimal("0.00"),
+                po_applicable_amount=po_match.po_total or Decimal("0.00"),
+                variance_amount=Decimal("0.00"),
+                variance_pct=Decimal("0.00"),
+                tolerance_threshold_amount=Decimal("0.00"),
+                within_tolerance=False,
+                tax_variance=Decimal("0.00"),
+                is_partial_invoice=False,
+                prior_billed_amount=po_match.cumulative_billed_amount or Decimal("0.00"),
+                remaining_balance_before=po_match.dynamic_remaining_balance or Decimal("0.00"),
+                remaining_balance_after=po_match.dynamic_remaining_balance or Decimal("0.00"),
+                exceeds_remaining_balance=False,
+                is_tax_embedded=getattr(extracted, "is_tax_embedded", False),
+                quantity_discrepancies=[],
+                line_item_discrepancies=[],
+                calculated_subtotal=extracted.subtotal or Decimal("0.00"),
+                calculated_tax=extracted.tax or Decimal("0.00"),
+                is_arithmetic_consistent=False,
+                notes="Invoice total amount is missing; financial reconciliation cannot pass without a verified amount."
+            )
+
+        inv_total = extracted.invoice_total
         notes = []
 
         # 1. Arithmetic Consistency (Embedded vs Separate Tax)

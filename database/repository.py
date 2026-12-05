@@ -44,7 +44,7 @@ class InvoiceRepository:
             run.get("vendor_id"),
             run.get("vendor_name"),
             run.get("po_number"),
-            float(run.get("invoice_total") or 0.0),
+            float(run["invoice_total"]) if run.get("invoice_total") is not None else None,
             run.get("currency", "INR"),
             run.get("extraction_mode", "deterministic"),
             run.get("decision", "PENDING REVIEW"),
@@ -164,18 +164,27 @@ class InvoiceRepository:
         cursor = conn.cursor()
         now_iso = datetime.now(timezone.utc).isoformat()
         
+        corrected = corrected_fields or {}
         cursor.execute("""
         UPDATE invoice_runs
         SET reviewer_decision = ?,
             reviewer_notes = ?,
             reviewed_at = ?,
-            corrected_fields_json = ?
+            corrected_fields_json = ?,
+            po_number = COALESCE(NULLIF(?, ''), po_number),
+            invoice_number = COALESCE(NULLIF(?, ''), invoice_number),
+            vendor_name = COALESCE(NULLIF(?, ''), vendor_name),
+            invoice_total = COALESCE(?, invoice_total)
         WHERE run_id = ?
         """, (
             reviewer_decision,
             reviewer_notes,
             now_iso,
-            json.dumps(corrected_fields or {}, default=str),
+            json.dumps(corrected, default=str),
+            str(corrected.get("po_number") or "").strip(),
+            str(corrected.get("invoice_number") or "").strip(),
+            str(corrected.get("vendor_name") or "").strip(),
+            float(corrected["invoice_total"]) if corrected.get("invoice_total") is not None else None,
             run_id
         ))
         
